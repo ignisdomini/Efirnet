@@ -1,0 +1,99 @@
+/* ЭФИРНЕТ — админка. Наследует палитру сайта, но плотнее: это рабочий инструмент. */
+
+body.adm{font-size:15px}
+.adm__top{display:flex;align-items:center;gap:14px;padding:12px 22px;border-bottom:1px solid var(--line);
+  background:rgba(8,8,7,.9);position:sticky;top:0;z-index:40;backdrop-filter:blur(10px)}
+.adm__sub{font-family:var(--mono);font-size:12px;color:var(--fg-mute);letter-spacing:.2em}
+.adm__right{margin-left:auto;display:flex;align-items:center;gap:16px;font-size:14px}
+.adm__user{color:var(--acc);font-family:var(--mono)}
+.adm__body{display:grid;grid-template-columns:210px 1fr;min-height:calc(100vh - 57px)}
+.adm__nav{border-right:1px solid var(--line);padding:18px 0;display:flex;flex-direction:column}
+.adm__nav a{padding:9px 22px;color:var(--fg-dim);border-left:2px solid transparent}
+.adm__nav a:hover{color:var(--fg);text-decoration:none;background:rgba(255,255,255,.02)}
+.adm__nav a.is-cur{color:var(--acc);border-left-color:var(--acc);background:rgba(255,196,0,.06)}
+.adm__main{padding:26px 30px 80px;max-width:1200px}
+.adm__h1{font-size:26px;margin:0 0 20px}
+.adm__h2{font-size:18px;margin:32px 0 12px;color:var(--fg)}
+.adm__hint{color:var(--fg-mute);font-size:14px;margin:0 0 16px}
+.adm__filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px}
+
+.tiles{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:0;padding:18px}
+.tile b{display:block;font-family:var(--mono);font-size:26px;color:var(--acc)}
+.tile span{font-size:12px;color:var(--fg-mute);text-transform:uppercase;letter-spacing:.06em}
+
+.tbl{width:100%;border-collapse:collapse;margin-top:8px}
+.tbl th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--fg-mute);
+  padding:10px 10px;border-bottom:1px solid var(--line);font-weight:500}
+.tbl td{padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.tbl--sm td,.tbl--sm th{padding:7px 10px;font-size:14px}
+.tbl tr:hover td{background:rgba(255,255,255,.02)}
+.right{text-align:right}
+.mono{font-family:var(--mono);font-size:13px}
+.row--alarm td{background:rgba(255,43,18,.05)}
+
+.tag{display:inline-block;padding:2px 9px;border-radius:0;font-size:11px;font-family:var(--mono);
+  border:1px solid var(--line);color:var(--fg-mute)}
+.tag.ok{color:var(--acc);border-color:rgba(255,196,0,.45)}
+.danger{color:var(--danger)!important}
+.btn.danger:hover{border-color:var(--danger)}
+.ok{background:rgba(255,196,0,.09);border:1px solid rgba(255,196,0,.4);border-radius:0;padding:12px 16px;margin-bottom:18px}
+.warn{background:rgba(255,196,0,.08);border:1px solid rgba(255,196,0,.4);border-radius:0;padding:12px 16px;margin-bottom:18px}
+
+.frm{display:flex;flex-direction:column;gap:12px;max-width:760px}
+.frm--row{flex-direction:row;align-items:flex-end;flex-wrap:wrap;max-width:none}
+.fld,.frm label{display:flex;flex-direction:column;gap:5px;font-size:14px;color:var(--fg-dim)}
+.fld>span{font-size:13px;color:var(--fg-mute)}
+.fld code{font-size:11px;opacity:.6}
+.frm input,.frm textarea,.frm select,.adm input,.adm textarea,.adm select{
+  background:var(--bg2);color:var(--fg);border:1px solid var(--line);border-radius:0;
+  padding:9px 11px;font-family:inherit;font-size:14px}
+.frm input[type=checkbox],.adm input[type=checkbox]{width:auto;padding:0}
+.frm textarea.mono{font-family:var(--mono);font-size:13px}
+.frm small{color:var(--fg-mute);font-size:12px}
+.inl{display:inline-block;margin-right:6px}
+
+/* --------- редактор блоков --------- */
+.blkedit{border:1px solid var(--line);border-radius:0;margin-bottom:10px;background:var(--panel)}
+.blkedit.is-hidden{opacity:.55}
+.blkedit>summary{padding:14px 18px;cursor:pointer;display:flex;align-items:center;gap:10px;list-style:none}
+.blkedit>summary::-webkit-details-marker{display:none}
+.blkedit__n{font-family:var(--mono);color:var(--fg-mute);font-size:12px}
+.blkedit__t{color:var(--fg-mute);font-size:13px;margin-left:auto;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:45%}
+.blkedit__body{padding:6px 18px 20px;border-top:1px solid var(--line)}
+.blkedit__tools{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.revs{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+
+.rep{border:1px dashed var(--line);border-radius:0;padding:14px;margin:6px 0}
+.rep__h{font-size:13px;color:var(--fg-mute);margin-bottom:10px;text-transform:uppercase;letter-spacing:.06em}
+.rep__row{position:relative;display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  padding:12px;padding-right:36px;border:1px solid var(--line);border-radius:0;margin-bottom:8px;background:var(--bg2)}
+.rep__del{position:absolute;top:8px;right:8px;width:24px;height:24px;border-radius:0;cursor:pointer;
+  background:transparent;border:1px solid var(--line);color:var(--fg-mute);font-size:15px;line-height:1}
+.rep__del:hover{color:var(--danger);border-color:var(--danger)}
+
+/* --------- графики и воронка --------- */
+.chart{overflow-x:auto;border:1px solid var(--line);border-radius:0;padding:12px;background:var(--panel)}
+.chart svg{width:100%;min-width:320px;display:block}
+.cols{display:grid;gap:26px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.funnel{display:flex;flex-direction:column;gap:10px;max-width:640px}
+.fstep__bar{height:26px;background:var(--bg2);border:1px solid var(--line);border-radius:0;overflow:hidden}
+.fstep__bar span{display:block;height:100%;background:linear-gradient(90deg,var(--acc2),var(--acc))}
+.fstep__t{font-size:14px;color:var(--fg-dim);margin-top:4px}
+.fstep__t b{font-family:var(--mono);color:var(--acc);margin-right:6px}
+.fstep__t small{color:var(--fg-mute);margin-left:6px}
+
+/* --------- медиатека --------- */
+.mgrid{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));margin-top:20px}
+.mitem{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:0;overflow:hidden}
+.mitem img{width:100%;height:130px;object-fit:cover;background:var(--bg2)}
+.mitem figcaption{padding:10px;display:flex;flex-direction:column;gap:7px}
+.mitem input{width:100%;font-size:11px}
+
+@media (max-width:820px){
+  .adm__body{grid-template-columns:1fr}
+  .adm__nav{flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line)}
+  .adm__nav a{border-left:0;border-bottom:2px solid transparent;white-space:nowrap}
+  .adm__nav a.is-cur{border-left:0;border-bottom-color:var(--acc)}
+  .adm__main{padding:20px 16px 60px}
+}

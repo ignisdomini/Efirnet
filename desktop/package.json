@@ -1,0 +1,33 @@
+{
+  "name": "efirnet-desktop",
+  "version": "1.1.0",
+  "description": "ЭФИРНЕТ — настольное приложение: модуль по USB, прошивка, каналы, карта",
+  "main": "main.js",
+  "author": "Апостол А.В.",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable --x64"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "ru.efirnet.desktop",
+    "productName": "EFIRNET",
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "fw/**/*"
+    ],
+    "win": {
+      "target": "portable",
+      "icon": "renderer/img/icon.ico"
+    }
+  },
+  "allowScripts": {
+    "electron@33.4.11": true
+  }
+}

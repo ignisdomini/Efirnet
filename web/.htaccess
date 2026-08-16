@@ -1,0 +1,55 @@
+# ЭФИРНЕТ — настройки для Apache на shared-хостинге.
+# Файл начинается с точки: некоторые файловые менеджеры хостингов его прячут.
+# Если после заливки сайт не открывается — проверьте, что он вообще доехал.
+
+# UTF-8 по умолчанию: иначе часть хостингов отдаёт кириллицу в cp1251.
+AddDefaultCharset UTF-8
+
+DirectoryIndex index.php
+
+# Ошибки на боевом сервере пишем в лог, а не на экран посетителю:
+# текст ошибки PHP выдаёт пути на диске и куски запросов.
+php_flag display_errors off
+php_flag log_errors on
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  # Красивые адреса страниц: /docs → /?p=docs. Существующие файлы не трогаем.
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^([a-z0-9\-]+)/?$ index.php?p=$1 [QSA,L]
+</IfModule>
+
+# Документация проекта в вебе не нужна и лишний раз рассказывает о внутреннем устройстве.
+<FilesMatch "\.(md|jks|properties|sql|log)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+# Статика кэшируется надолго: адреса CSS и JS несут ?v=asset_ver,
+# и после правки оформления версия поднимается — старый кэш отваливается сам.
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType text/css "access plus 30 days"
+  ExpiresByType application/javascript "access plus 30 days"
+  ExpiresByType image/svg+xml "access plus 30 days"
+  ExpiresByType image/png "access plus 30 days"
+</IfModule>
+
+# Прошивки отдаём как файлы, а не пытаемся исполнить.
+<IfModule mod_mime.c>
+  AddType application/octet-stream .bin
+  AddType application/octet-stream .exe
+</IfModule>
+
+# Дистрибутивы отдаём как загрузку, а не пытаемся показать в окне браузера.
+<FilesMatch "\.(exe|apk|zip)$">
+  <IfModule mod_headers.c>
+    Header set Content-Disposition "attachment"
+  </IfModule>
+</FilesMatch>

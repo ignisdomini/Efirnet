@@ -1,0 +1,13 @@
+# EFIRNET partition table for 4 MB boards (TTGO LoRa32, T-Beam, plain ESP32 devkits)
+# Same two-OTA-slot layout as the 8 MB table, just scaled down: 1.8 MB per slot.
+# The firmware is ~1.2 MB, so the slot still has room to grow.
+#
+# ASCII ONLY -- PlatformIO reads this file with the system locale codec.
+#
+# Name,     Type, SubType,  Offset,   Size
+nvs,        data, nvs,      0x9000,   0x5000
+otadata,    data, ota,      0xe000,   0x2000
+app0,       app,  ota_0,    0x10000,  0x1D0000
+app1,       app,  ota_1,    0x1E0000, 0x1D0000
+spiffs,     data, spiffs,   0x3B0000, 0x40000
+coredump,   data, coredump, 0x3F0000, 0x10000

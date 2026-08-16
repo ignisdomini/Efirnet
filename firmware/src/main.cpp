@@ -1,0 +1,342 @@
+// ============================================================================
+//  ЭФИРНЕТ — прошивка узла децентрализованной сети.
+//  Одна кодовая база на Heltec V2/V3, TTGO LoRa32, T-Beam, T3-S3 и самосбор
+//  на SX1262/SX1268/LLCC68/SX1276 — плата выбирается флагом в platformio.ini.
+// ============================================================================
+#include <Arduino.h>
+#include <Wire.h>
+#include "board_pins.h"
+#include "config.h"
+#include "channels.h"
+#include "efirnet_proto.h"
+#include "storage.h"
+#include "crypto.h"
+#include "radio_task.h"
+#include "radio_hal.h"
+#include "ble_service.h"
+#include "usb_link.h"
+#include "ui_oled.h"
+#include "net_task.h"
+
+static uint8_t  battPct = 100;
+static bool     battExternal = false;   // аккумулятора нет, питание внешнее
+static uint32_t lastBeacon = 0, lastStatus = 0, lastBatt = 0;
+static uint32_t beaconPeriod = BEACON_PERIOD_MS;
+static uint32_t btnDownAt = 0;
+static bool     btnHandled = false;
+static bool     btnWokeScreen = false;
+
+uint8_t batteryPercent()  { return battPct; }
+bool    batteryExternal() { return battExternal; }
+
+// --------------------------------------------------------------- батарея
+/**
+ * Одноразовый замер при старте: печатает напряжение при обоих положениях
+ * разрешающего пина делителя. У ревизий плат полярность отличается, и вместо
+ * угадывания честнее один раз посмотреть, что реально приходит на АЦП.
+ */
+static void batteryProbe() {
+#if defined(HAS_BATTERY)
+    // Считаем не только среднее, но и разброс: у подключённого аккумулятора точка
+    // держится стабильно, у пустого разъёма она плавает вместе с зарядным трактом.
+    static uint32_t lastSpread = 0;
+    auto readMv = [&]() -> uint32_t {
+        uint32_t acc = 0, lo = 0xFFFFFFFF, hi = 0;
+        for (int i = 0; i < 16; i++) {
+            uint32_t v = analogReadMilliVolts(PIN_VBAT_ADC);
+            acc += v;
+            if (v < lo) lo = v;
+            if (v > hi) hi = v;
+            delay(2);
+        }
+        lastSpread = hi - lo;
+        return acc / 16;
+    };
+  #if defined(PIN_ADC_CTRL)
+    pinMode(PIN_ADC_CTRL, OUTPUT);
+    digitalWrite(PIN_ADC_CTRL, HIGH); delay(30);
+    const uint32_t hi = readMv();
+    const uint32_t hiSpread = lastSpread;
+    digitalWrite(PIN_ADC_CTRL, LOW);  delay(30); const uint32_t lo = readMv();
+    pinMode(PIN_ADC_CTRL, INPUT);     delay(30); const uint32_t fl = readMv();
+    Serial.printf("[BATT] замер: CTRL=HIGH %u мВ (%.2f В, разброс %u мВ), CTRL=LOW %u мВ, вход %u мВ\n",
+                  (unsigned)hi, hi * VBAT_DIVIDER / 1000.0f, (unsigned)hiSpread,
+                  (unsigned)lo, (unsigned)fl);
+  #else
+    const uint32_t v = readMv();
+    Serial.printf("[BATT] замер: %u мВ (%.2f В)\n", (unsigned)v, v * VBAT_DIVIDER / 1000.0f);
+  #endif
+#endif
+}
+
+static float battVolts = 0.0f;      // последнее измеренное напряжение, для диагностики
+
+static void readBattery() {
+#if defined(HAS_BATTERY)
+  #if defined(PIN_ADC_CTRL)
+    pinMode(PIN_ADC_CTRL, OUTPUT);
+    digitalWrite(PIN_ADC_CTRL, ADC_CTRL_ENABLE);   // разрешаем делитель
+    delay(10);
+  #endif
+    uint32_t acc = 0, lo = 0xFFFFFFFF, hi = 0;
+    for (int i = 0; i < 16; i++) {
+        const uint32_t s = analogReadMilliVolts(PIN_VBAT_ADC);
+        acc += s;
+        if (s < lo) lo = s;
+        if (s > hi) hi = s;
+        delay(2);
+    }
+  #if defined(PIN_ADC_CTRL)
+    digitalWrite(PIN_ADC_CTRL, !ADC_CTRL_ENABLE);  // делитель ест ток, гасим сразу
+  #endif
+    const float v = (acc / 16.0f) * VBAT_DIVIDER / 1000.0f;
+    battVolts = v;
+
+    // Определение «аккумулятора нет» по разбросу выборок. Измерено на живых платах:
+    // с аккумулятором разброс около 10 мВ, с пустым разъёмом — 137 мВ, потому что
+    // точка VBAT висит в воздухе и плавает вместе с зарядным трактом.
+    // Показывать при этом бодрые «100%» на аварийном устройстве нельзя.
+    battExternal = ((hi - lo) > BATT_FLOAT_SPREAD_MV);
+
+    // Li-ion: 4.20 В = 100%, 3.30 В = 0%. Кривая нелинейная, но для индикатора хватает,
+    // а честная кривая разряда требует калибровки под конкретный аккумулятор.
+    int pct = (int)((v - 3.30f) / (4.20f - 3.30f) * 100.0f);
+    battPct = battExternal ? 0 : (uint8_t)constrain(pct, 0, 100);
+#else
+    battPct = 0;
+    battExternal = true;
+#endif
+}
+
+// ------------------------------------------------------- питание платы
+static void boardPowerOn() {
+#if defined(HAS_AXP192)
+    // T-Beam: без включения выходов AXP192 не запитаны ни радио, ни экран,
+    // и плата выглядит нерабочей. Минимальная последовательность включения.
+    Wire.begin(OLED_SDA, OLED_SCL);
+    auto axpWrite = [](uint8_t reg, uint8_t val) {
+        Wire.beginTransmission(AXP192_ADDR);
+        Wire.write(reg); Wire.write(val);
+        Wire.endTransmission();
+    };
+    axpWrite(0x12, 0x4D);   // LDO2 (радио) + LDO3 + DCDC1 (экран) + DCDC3 — включить
+    axpWrite(0x28, 0xCC);   // LDO2/LDO3 = 3.3 В
+    delay(50);
+#endif
+#if defined(HAS_LED)
+    pinMode(PIN_LED, OUTPUT);
+    digitalWrite(PIN_LED, LOW);
+#endif
+#if defined(HAS_BUTTON)
+    pinMode(PIN_BUTTON, INPUT_PULLUP);
+#endif
+}
+
+// --------------------------------------------------------------- кнопка
+static void handleButton() {
+#if defined(HAS_BUTTON)
+    const bool down = (digitalRead(PIN_BUTTON) == LOW);
+
+    if (down && !btnDownAt) {
+        btnDownAt = millis();
+        btnHandled = false;
+        // Первое нажатие на погашенном экране только будит его и больше ничего
+        // не делает — иначе человек, потянувшийся посмотреть статус, вслепую
+        // переключил бы канал. Тревога это не касается: удержание работает
+        // всегда, спит экран или нет.
+        btnWokeScreen = !uiDisplayOn();
+        uiWake();
+    }
+
+    // Длинное удержание — тревога. Срабатывает не по отпусканию, а по факту удержания:
+    // в реальной ситуации кнопку жмут и не отпускают.
+    if (down && !btnHandled && (millis() - btnDownAt >= BTN_LONG_MS)) {
+        btnHandled = true;
+    #if defined(HAS_LED)
+        digitalWrite(PIN_LED, HIGH);
+    #endif
+        radioSendSos("SOS с устройства");
+        uiPushLine("Я", "ТРЕВОГА отправлена");
+        Serial.println("[SOS] отправлено с кнопки");
+    }
+
+    if (!down && btnDownAt) {
+        const uint32_t held = millis() - btnDownAt;
+        btnDownAt = 0;
+    #if defined(HAS_LED)
+        digitalWrite(PIN_LED, LOW);
+    #endif
+        if (btnHandled || held < 40) return;          // уже обработали, либо дребезг
+        if (btnWokeScreen) { btnWokeScreen = false; return; }
+
+        if (uiAlarmActive()) { uiClearAlarm(); return; }
+
+        // Короткое нажатие — следующий подписанный канал.
+        EfirSettings &s = settings();
+        for (uint8_t i = 1; i <= EFIR_CH_MAX; i++) {
+            uint8_t ch = (uint8_t)((s.channel + i - 1) % EFIR_CH_MAX + 1);
+            if ((s.subs & (1UL << ch)) && !(channelFlags(ch) & CH_F_HIDDEN)) {
+                s.channel = ch;
+                storageSaveSettings();
+                break;
+            }
+        }
+    }
+#endif
+}
+
+// ------------------------------------------------- разбор принятых пакетов
+static void dispatchPacket(EfirPacket &p) {
+    const uint8_t type  = efirType(p.h);
+    const uint8_t flags = EFIR_FLAGS(p.h.ttl_flags);
+
+    // Единственный способ убедиться в поле, что радио реально принимает: без этой
+    // строки «не работает» и «работает, но не тем каналом» выглядят одинаково.
+    if (p.from_radio) {
+        Serial.printf("[RX] CH%-2u тип %u от %08X, RSSI %d, SNR %.1f, хопов %u, %u Б\n",
+                      p.h.channel, type, (unsigned)p.h.src, p.rssi, p.snr, p.h.hops, p.h.len);
+    }
+
+    // Телефону кадр уходит КАК ЕСТЬ, зашифрованным: расшифровка — его работа.
+    // Плате ключ нужен только чтобы показать текст на своём экране.
+    blePushPacket(p);
+    usbLinkPushPacket(p);   // тот же кадр — настольному приложению по USB
+    if (p.from_radio) netEnqueueUplink(p);
+
+    uint8_t body[EFIR_MAX_PAYLOAD];
+    uint8_t len = p.h.len;
+    memcpy(body, p.payload, len);
+
+    if (flags & EFIR_FLAG_ENC) {
+        uint8_t key[16];
+        bool have = false;
+        if (p.h.channel == EFIR_CH_GROUP) {
+            EfirGroup *g = storageGroupById(p.h.dst);
+            if (g) { memcpy(key, g->key, 16); have = true; }
+        } else {
+            have = storageChannelKey(p.h.channel, key);
+        }
+        if (!have) return;                    // чужая группа/канал: ретранслировали и забыли
+        efirCrypt(key, p.h, body, len);
+    }
+
+    switch (type) {
+        case EFIR_T_TEXT: {
+            char txt[64];
+            const uint8_t n = (len < sizeof(txt) - 1) ? len : (uint8_t)(sizeof(txt) - 1);
+            memcpy(txt, body, n); txt[n] = 0;
+            char who[16]; snprintf(who, sizeof(who), "%04X", (unsigned)(p.h.src & 0xFFFF));
+            uiPushLine(who, txt);
+            uiSetSignal(p.rssi, p.snr);
+            break;
+        }
+        case EFIR_T_GEO: {
+            if (len < sizeof(EfirGeo)) break;
+            EfirGeo g; memcpy(&g, body, sizeof(EfirGeo));
+            char txt[48];
+            snprintf(txt, sizeof(txt), "точка %.4f %.4f", g.lat_e7 / 1e7, g.lon_e7 / 1e7);
+            char who[16]; snprintf(who, sizeof(who), "%04X", (unsigned)(p.h.src & 0xFFFF));
+            uiPushLine(who, txt);
+            break;
+        }
+        case EFIR_T_SOS: {
+            EfirGeo g; const bool has_geo = (len >= sizeof(EfirGeo));
+            if (has_geo) memcpy(&g, body, sizeof(EfirGeo));
+            char txt[40] = "";
+            if (len > sizeof(EfirGeo)) {
+                size_t avail = len - sizeof(EfirGeo);
+                uint8_t n = (avail < sizeof(txt) - 1) ? (uint8_t)avail : (uint8_t)(sizeof(txt) - 1);
+                memcpy(txt, body + sizeof(EfirGeo), n); txt[n] = 0;
+            }
+            uiSosAlarm(p.h.src, has_geo ? &g : nullptr, txt);
+        #if defined(HAS_LED)
+            for (int i = 0; i < 6; i++) { digitalWrite(PIN_LED, i % 2); delay(80); }
+        #endif
+            break;
+        }
+        case EFIR_T_BEACON:
+            uiSetSignal(p.rssi, p.snr);
+            break;
+        default: break;
+    }
+}
+
+// ----------------------------------------------------------------- setup
+void setup() {
+    Serial.begin(115200);
+    delay(200);
+
+    boardPowerOn();
+    uiBegin();
+    uiSplash();                                  // заставка «ЭФИРНЕТ»
+
+    storageBegin();
+    randomSeed(settings().node_id ^ micros());   // разводим задержки ретрансляции у разных узлов
+
+    if (!radioBegin()) {
+        uiPushLine("!", "радио не отвечает");
+        Serial.println("[FATAL] радиочип не инициализирован — проверьте пины и питание");
+        // Работаем дальше: по BLE плата остаётся настраиваемой, и это лучше, чем мёртвый кирпич.
+    }
+
+    bleBegin();
+    usbLinkBegin();
+    netBegin();
+
+    xTaskCreatePinnedToCore(radioTask, "radio", 4096, nullptr, 3, nullptr, 1);
+    xTaskCreatePinnedToCore(netTask,   "net",   8192, nullptr, 1, nullptr, 0);
+    xTaskCreatePinnedToCore([](void *) {         // задача экрана
+        for (;;) { uiTick(); vTaskDelay(pdMS_TO_TICKS(1000 / UI_FPS)); }
+    }, "ui", 3072, nullptr, 1, nullptr, 0);
+
+    batteryProbe();
+    readBattery();
+    uiSetBattery(battPct, battExternal);   // иначе экран показывал бы 0% до первого опроса
+
+    // Первый маяк тоже разводим по времени: иначе одновременно включённые модули
+    // столкнутся уже на нём, ещё до того как заработает разброс интервала.
+    lastBeacon = millis() - (uint32_t)random(0, BEACON_PERIOD_MS);
+    Serial.printf("[BOOT] ЭФИРНЕТ v%d.%d, плата %s, чип %s, узел %s, батарея %u%% (%.2f В)\n",
+                  EFIRNET_FW_MAJOR, EFIRNET_FW_MINOR, BOARD_NAME,
+                  radioHalChipName(), settings().name, battPct, battVolts);
+}
+
+// ------------------------------------------------------------------ loop
+// Задача Arduino работает диспетчером: разбирает приёмную очередь и обслуживает периодику.
+void loop() {
+    EfirPacket p;
+    while (xQueueReceive(qUp, &p, 0) == pdTRUE) dispatchPacket(p);
+
+    handleButton();
+    usbLinkPoll();
+
+    const uint32_t now = millis();
+
+    if (now - lastBatt >= BATT_PERIOD_MS) {
+        lastBatt = now;
+        readBattery();
+        uiSetBattery(battPct, battExternal);
+    }
+
+    if (now - lastStatus >= STATUS_PERIOD_MS) {
+        lastStatus = now;
+        uiSetNeighbors(radioNeighbors());
+        uiCounters(radioTxCount(), radioRxCount());
+        uiSetNetState(netStateText(), netOnline());
+        bleNotifyStatus();
+        usbLinkNotifyStatus();
+    }
+
+    if (now - lastBeacon >= beaconPeriod) {
+        lastBeacon = now;
+        radioSendBeacon();          // «я жив» + позиция: так узлы появляются на карте
+        // Разброс интервала обязателен. Без него два модуля, включённые одновременно
+        // (обычное дело: группа собралась и включила всё разом), уходят в маяк
+        // в одну и ту же секунду и не слышат друг друга никогда — приёмник молчит,
+        // пока передатчик работает. Проверено на двух платах: синхронный старт
+        // давал ноль принятых пакетов при отличном сигнале.
+        beaconPeriod = BEACON_PERIOD_MS + (uint32_t)random(-BEACON_JITTER_MS, BEACON_JITTER_MS);
+    }
+
+    delay(10);
+}

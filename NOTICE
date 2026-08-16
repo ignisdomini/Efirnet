@@ -1,0 +1,23 @@
+ЭФИРНЕТ — децентрализованная сеть обмена сообщениями по радио.
+
+Copyright 2026 Апостол А.В.
+
+Программное обеспечение распространяется на условиях Apache License 2.0.
+Полный текст лицензии — в файле LICENSE.
+
+---
+
+Сторонние компоненты, используемые в проекте, остаются под своими лицензиями:
+
+  RadioLib                — MIT
+  U8g2                    — BSD 2-Clause и BSD 3-Clause (по файлам)
+  NimBLE-Arduino          — Apache 2.0
+  ArduinoJson             — MIT
+  Arduino core for ESP32  — LGPL 2.1 и Apache 2.0 (по компонентам)
+  Leaflet                 — BSD 2-Clause
+  esptool-js              — GPL 2.0
+  osmdroid                — Apache 2.0
+  ZXing Android Embedded  — Apache 2.0
+  Electron                — MIT
+
+Картографические данные — OpenStreetMap, ODbL.

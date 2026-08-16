@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data: https://*.tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://*.tile.openstreetmap.org">
+<title>ЭФИРНЕТ</title>
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand"><span class="dot" id="brandDot"></span>ЭФИРНЕТ</div>
+
+  <div class="mod" id="mod">
+    <div class="mod__t" id="modTitle">Модуль не подключён</div>
+    <div class="mod__s" id="modSub">подключите плату кабелем USB</div>
+  </div>
+
+  <button class="btn btn--primary" id="btnConnect">Подключить модуль</button>
+</header>
+
+<nav class="tabs">
+  <button class="tab is-cur" data-view="chat">Каналы</button>
+  <button class="tab" data-view="map">Карта</button>
+  <button class="tab" data-view="flash">Прошивка</button>
+  <button class="tab" data-view="log">Журнал</button>
+  <button class="tab" data-view="settings">Настройки</button>
+</nav>
+
+<main>
+  <!-- ------------------------------------------------------------ каналы -->
+  <section class="view is-cur" data-view="chat">
+    <aside class="chans" id="chans"></aside>
+
+    <div class="chat">
+      <div class="chat__top">
+        <div>
+          <div class="chat__t" id="chatTitle">Общий</div>
+          <div class="chat__s" id="chatSub">открытый канал</div>
+        </div>
+        <button class="btn btn--danger" id="btnSos" title="Тревога уходит с координатами и повторяется">Тревога</button>
+      </div>
+
+      <div class="log" id="msgs"></div>
+
+      <div class="send">
+        <button class="icon" id="btnGeo" title="Отправить свою точку">📍</button>
+        <input id="msgInput" placeholder="Сообщение…" maxlength="180" autocomplete="off">
+        <button class="btn btn--primary" id="btnSend">Отправить</button>
+      </div>
+      <!-- Полоса состояния вместо системного окна с ошибкой: alert блокирует
+           всё окно приложения, и его легко не заметить за ним. -->
+      <div class="notice" id="notice"></div>
+    </div>
+  </section>
+
+  <!-- ------------------------------------------------------------- карта -->
+  <section class="view" data-view="map">
+    <div class="mapwrap">
+      <div id="map"></div>
+      <div class="maphint" id="mapHint">Узлы появляются на карте, когда сообщают свою позицию.</div>
+    </div>
+  </section>
+
+  <!-- ---------------------------------------------------------- прошивка -->
+  <section class="view" data-view="flash">
+    <div class="pane">
+      <h2>Прошивка модуля</h2>
+      <p class="lead">Подключите плату кабелем и выберите модель. Программы и драйверы не нужны —
+        приложение общается с загрузчиком напрямую.</p>
+
+      <label class="fld"><span>Модель модуля</span>
+        <select id="fwBoard"></select>
+      </label>
+      <div class="hint" id="fwInfo"></div>
+
+      <label class="chk"><input type="checkbox" id="fwErase">
+        Стереть всю память платы (сбросит имя узла, ключи каналов и код подключения)</label>
+
+      <div class="row">
+        <button class="btn btn--primary" id="btnFlash">Прошить</button>
+        <span class="chip" id="fwChip">ожидание</span>
+      </div>
+
+      <div class="bar"><div class="bar__f" id="fwBar"></div><span id="fwPct">0%</span></div>
+      <div class="term" id="fwLog"></div>
+    </div>
+  </section>
+
+  <!-- ----------------------------------------------------------- журнал -->
+  <section class="view" data-view="log">
+    <div class="pane">
+      <h2>Журнал модуля</h2>
+      <p class="lead">Всё, что плата печатает в USB. Здесь видно приём, передачу и ошибки —
+        первое место, куда стоит смотреть, если связь не работает.</p>
+      <div class="row">
+        <button class="btn" id="btnLogSave">Сохранить в файл</button>
+        <button class="btn" id="btnLogClear">Очистить</button>
+      </div>
+      <div class="term term--big" id="devLog"></div>
+    </div>
+  </section>
+
+  <!-- --------------------------------------------------------- настройки -->
+  <section class="view" data-view="settings">
+    <div class="pane">
+      <h2>Настройки</h2>
+
+      <label class="fld"><span>Как вас видят другие</span>
+        <div class="row"><input id="setName" maxlength="15" placeholder="имя узла">
+          <button class="btn btn--primary" id="btnName">Сохранить</button></div>
+      </label>
+
+      <h3>Ключи шифрованных каналов</h3>
+      <p class="hint">Пока ключ не задан, канал не читается. Одна и та же фраза должна быть
+        введена у всех участников.</p>
+      <div id="keyList"></div>
+
+      <h3>Мощность передатчика</h3>
+      <div class="row">
+        <input type="range" id="pwr" min="2" max="14" value="14">
+        <output id="pwrOut">14 дБм</output>
+        <button class="btn btn--primary" id="btnPwr">Применить</button>
+      </div>
+      <p class="hint">Меньшая мощность экономит батарею и снижает помехи соседям.
+        На дальность сильнее влияет высота антенны, а не ватты.</p>
+
+      <h3>Разработчик сети ЭФИРНЕТ</h3>
+      <p class="hint">Апостол А.В. · apostolgroup@gmail.com · +7 925 888-08-66<br>
+        ЭФИРНЕТ не является средством связи с экстренными службами и не заменяет вызов 112.</p>
+    </div>
+  </section>
+</main>
+
+<!-- Выбор COM-порта: список приходит из главного процесса. -->
+<div class="modal" id="portModal">
+  <div class="modal__box">
+    <h3>Выберите порт модуля</h3>
+    <p class="hint">Плата определяется как «USB-UART»: у Heltec и TTGO это CP210x или CH340.</p>
+    <div id="portList" class="ports"></div>
+    <div class="row row--end"><button class="btn" id="portCancel">Отмена</button></div>
+  </div>
+</div>
+
+<script src="vendor/leaflet.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

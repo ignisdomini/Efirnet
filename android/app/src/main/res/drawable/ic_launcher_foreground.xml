@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Знак ЭФИРНЕТ: узел и расходящиеся от него волны.
+  Красное ядро — сигнал бедствия, янтарные кольца — эфир, чёрный фон — ночь и поле.
+  Всё содержимое держится в безопасной зоне адаптивной иконки (центральные 66 из 108),
+  иначе лаунчер обрежет края при круглой маске.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- дальняя волна -->
+    <path
+        android:strokeColor="#FFB020"
+        android:strokeWidth="2.5"
+        android:strokeAlpha="0.35"
+        android:fillColor="#00000000"
+        android:pathData="M54,54m-32,0a32,32 0,1 1,64 0a32,32 0,1 1,-64 0" />
+
+    <!-- средняя волна -->
+    <path
+        android:strokeColor="#FFB020"
+        android:strokeWidth="3.5"
+        android:strokeAlpha="0.65"
+        android:fillColor="#00000000"
+        android:pathData="M54,54m-24,0a24,24 0,1 1,48 0a24,24 0,1 1,-48 0" />
+
+    <!-- ближняя волна, самая яркая -->
+    <path
+        android:strokeColor="#FFC233"
+        android:strokeWidth="4.5"
+        android:fillColor="#00000000"
+        android:pathData="M54,54m-15,0a15,15 0,1 1,30 0a15,15 0,1 1,-30 0" />
+
+    <!-- тёмный зазор вокруг ядра: отделяет красное от янтарного -->
+    <path
+        android:fillColor="#0B0B0D"
+        android:pathData="M54,54m-10,0a10,10 0,1 1,20 0a10,10 0,1 1,-20 0" />
+
+    <!-- ядро: сигнал -->
+    <path
+        android:fillColor="#FF3B30"
+        android:pathData="M54,54m-7,0a7,7 0,1 1,14 0a7,7 0,1 1,-14 0" />
+</vector>

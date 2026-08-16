@@ -1,0 +1,11 @@
+# Каталог служебный: напрямую из браузера сюда ходить незачем.
+# Внутри лежат подключаемые файлы и скрипты обслуживания, в том числе
+# inc/config.php с паролем к базе. Правило обязано пережить оба поколения
+# Apache — на shared-хостингах встречаются и 2.2, и 2.4.
+<IfModule mod_authz_core.c>
+  Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+  Order allow,deny
+  Deny from all
+</IfModule>

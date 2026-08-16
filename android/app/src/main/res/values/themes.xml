@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Тема нужна только до старта Compose: она задаёт цвет окна на первом кадре,
+         иначе при запуске мигает белым — в темноте это заметно и неприятно. -->
+    <style name="Theme.Efirnet" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/efir_bg</item>
+        <item name="android:statusBarColor">@color/efir_bg</item>
+        <item name="android:navigationBarColor">@color/efir_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

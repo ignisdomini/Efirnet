@@ -1,0 +1,296 @@
+/* ЭФИРНЕТ — оформление сайта.
+   Авангард и техника: чёрный лист, сигнальный жёлтый, тревожный красный.
+   Прямые углы, толстые линейки, крупные моноширинные цифры, диагонали.
+   Скруглений нет намеренно: округлость смягчает, а сеть нужна не для уюта. */
+
+:root{
+  --ink:#080807; --bg2:#0F0E0C; --panel:#131110; --panel2:#1A1714;
+  --line:#2B2722; --line2:#3A342C;
+  --fg:#F2EDE3; --fg-dim:#A29A8C; --fg-mute:#6E6659;
+  --acc:#FFC400;  --acc-d:#D9A400; --acc-soft:rgba(255,196,0,.12);
+  --red:#FF2B12;  --red-d:#C41600; --red-soft:rgba(255,43,18,.12);
+  --mono:ui-monospace,"JetBrains Mono","Cascadia Mono",Consolas,"Courier New",monospace;
+  --sans:"Inter","Segoe UI",system-ui,-apple-system,sans-serif;
+  --wrap:1240px;
+  /* Прежние имена оставлены псевдонимами: на них завязаны чат, админка и карта,
+     и переименовывать их по всем файлам ради самих имён — лишний риск. */
+  --bg:var(--ink); --acc2:var(--red); --danger:var(--red); --warn:var(--acc); --r:0px;
+}
+
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0; background:var(--ink); color:var(--fg); font-family:var(--sans);
+  font-size:17px; line-height:1.6; -webkit-font-smoothing:antialiased;
+  /* Технический лист в клетку — почти незаметный, но задаёт всему сетку. */
+  background-image:
+    linear-gradient(rgba(255,196,0,.028) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,196,0,.028) 1px, transparent 1px);
+  background-size:64px 64px, 64px 64px;
+  background-attachment:fixed;
+  overflow-x:hidden;
+}
+img{max-width:100%;height:auto;display:block}
+a{color:var(--acc);text-decoration:none}
+a:hover{color:#fff}
+::selection{background:var(--acc);color:#000}
+
+.wrap{max-width:var(--wrap);margin:0 auto;padding:0 24px;position:relative}
+.wrap--narrow{max-width:900px}
+.skip{position:absolute;left:-9999px}
+.skip:focus{left:12px;top:12px;background:var(--acc);color:#000;padding:10px 16px;z-index:99;font-weight:700}
+
+/* ---------- шапка ---------- */
+.hdr{position:sticky;top:0;z-index:50;background:rgba(8,8,7,.92);backdrop-filter:blur(10px);
+  border-bottom:2px solid var(--acc)}
+.hdr__in{display:flex;align-items:center;gap:26px;height:66px}
+.logo{display:flex;align-items:center;gap:12px;color:var(--fg);font-weight:900;
+  letter-spacing:.2em;font-size:15px;text-transform:uppercase}
+.logo:hover{color:var(--fg)}
+/* Знак: жёлтый квадрат на грани и красное ядро внутри — тот же, что на иконке. */
+.logo__mark{position:relative;width:16px;height:16px;background:var(--acc);transform:rotate(45deg);flex:none}
+.logo__mark::after{content:'';position:absolute;inset:5px;background:var(--red);animation:core 2.4s infinite}
+@keyframes core{0%,100%{opacity:1}50%{opacity:.25}}
+
+.nav{display:flex;gap:24px;margin-left:auto;font-size:14px;text-transform:uppercase;
+  letter-spacing:.1em;font-weight:600}
+.nav a{color:var(--fg-dim);padding:4px 0;border-bottom:2px solid transparent}
+.nav a:hover{color:var(--acc);border-bottom-color:var(--acc)}
+.burger{display:none}
+
+/* ---------- бегущая строка ---------- */
+.tick{background:var(--acc);color:#000;overflow:hidden;white-space:nowrap;
+  border-bottom:2px solid #000;font-weight:800;font-size:13px;letter-spacing:.16em;
+  text-transform:uppercase;padding:7px 0}
+.tick__in{display:inline-block;animation:tick 34s linear infinite}
+.tick__in span{padding:0 26px}
+.tick__in span::after{content:'◆';margin-left:26px;color:var(--red-d)}
+@keyframes tick{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+
+/* ---------- кнопки ---------- */
+/* Плоские, с жёсткой тенью-сдвигом: кнопка выглядит как приклеенная бумажная
+   наклейка, а не как стеклянная пилюля. */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;
+  padding:14px 26px;border:2px solid var(--acc);font-weight:800;font-size:14px;
+  letter-spacing:.09em;text-transform:uppercase;cursor:pointer;font-family:inherit;
+  transition:transform .14s,box-shadow .14s,background .14s,color .14s}
+.btn--primary{background:var(--acc);color:#000;box-shadow:5px 5px 0 var(--red-d)}
+.btn--primary:hover{color:#000;transform:translate(-2px,-2px);box-shadow:8px 8px 0 var(--red)}
+.btn--ghost{background:transparent;color:var(--acc);border-color:var(--line2);box-shadow:5px 5px 0 rgba(255,196,0,.14)}
+.btn--ghost:hover{color:#000;background:var(--acc);border-color:var(--acc);transform:translate(-2px,-2px)}
+.btn--sm{padding:9px 16px;font-size:12px;box-shadow:4px 4px 0 var(--red-d)}
+.btn--sm:hover{box-shadow:6px 6px 0 var(--red)}
+.btn:disabled{opacity:.35;cursor:not-allowed;transform:none;box-shadow:none}
+
+/* ---------- герой ---------- */
+.hero{position:relative;min-height:min(90vh,820px);display:flex;align-items:center;overflow:hidden}
+.hero__canvas{position:absolute;inset:0;width:100%;height:100%;opacity:.9}
+/* Красная диагональ через весь экран — главный жест конструктивизма. */
+.hero::after{content:'';position:absolute;right:-14%;top:-30%;width:46%;height:170%;
+  background:linear-gradient(180deg,var(--red),rgba(255,43,18,0));opacity:.13;
+  transform:rotate(18deg);pointer-events:none}
+.hero__inner{position:relative;z-index:2;padding:96px 24px}
+.hero__tag{display:inline-block;font-family:var(--mono);font-size:12px;letter-spacing:.26em;
+  color:#000;background:var(--acc);padding:6px 14px;margin-bottom:26px;text-transform:uppercase;font-weight:700}
+.hero__title{font-size:clamp(40px,8vw,104px);line-height:.92;margin:0 0 24px;font-weight:900;
+  letter-spacing:-.035em;text-transform:uppercase;max-width:16ch}
+.hero__sub{font-size:clamp(16px,1.9vw,21px);color:var(--fg-dim);max-width:620px;margin:0 0 38px;
+  border-left:3px solid var(--red);padding-left:18px}
+.hero__cta{display:flex;gap:16px;flex-wrap:wrap}
+.hero__stats{display:flex;gap:0;margin-top:56px;flex-wrap:wrap;border-top:2px solid var(--line)}
+.stat{padding:20px 34px 4px 0;margin-right:34px;border-right:1px solid var(--line)}
+.stat:last-child{border-right:0}
+.stat__v,.num__v{display:block;font-family:var(--mono);font-size:clamp(28px,3.6vw,42px);
+  font-weight:700;color:var(--acc);line-height:1;letter-spacing:-.03em}
+.stat__k,.num__k{font-size:11px;color:var(--fg-mute);letter-spacing:.16em;text-transform:uppercase;
+  margin-top:9px;display:block}
+.hero__scroll{position:absolute;left:24px;bottom:0;width:2px;height:70px;
+  background:linear-gradient(var(--acc),transparent)}
+
+/* ---------- блоки ---------- */
+/* Нумерация секций идёт по счётчику: разделы правятся в админке, и вручную
+   проставленные номера разъехались бы при первой же перестановке. */
+body{counter-reset:sec}
+/* scroll-margin — чтобы липкая шапка не накрывала заголовок при переходе по якорю. */
+.blk{--pad:96px;padding:var(--pad) 0;border-top:2px solid var(--line);
+  position:relative;scroll-margin-top:80px}
+/* Нумеруются только блоки контентных страниц — у них есть data-block. Чат, карта
+   и прошивка — отдельные экраны, а не разделы рассказа, и номер там был бы враньём.
+   Номер приколот к колонке текста, а не к краю экрана: на широком мониторе
+   прижатый к краю ярлык теряет связь с разделом. */
+.blk[data-block]{counter-increment:sec}
+.blk[data-block] > .wrap::before{content:counter(sec,decimal-leading-zero);position:absolute;
+  left:24px;top:calc(-1 * var(--pad) - 2px);
+  background:var(--acc);color:#000;font-family:var(--mono);font-weight:700;font-size:12px;
+  padding:4px 10px;letter-spacing:.1em}
+.blk-hero{padding:0;border-top:0;counter-increment:none}
+.blk-hero > .wrap::before{display:none}
+
+.h2{font-size:clamp(28px,4.4vw,54px);line-height:1;margin:0 0 22px;letter-spacing:-.03em;
+  font-weight:900;text-transform:uppercase}
+.kicker{font-family:var(--mono);font-size:11px;letter-spacing:.28em;color:var(--red);
+  margin-bottom:14px;text-transform:uppercase;font-weight:700}
+.kicker::before{content:'▚ '}
+.lead{font-size:19px;color:var(--fg-dim);margin:0 0 40px;max-width:760px}
+.prose p{margin:0 0 18px;color:var(--fg-dim)}
+.prose strong{color:var(--acc);font-weight:700}
+.prose h3{font-size:20px;margin:34px 0 10px;color:var(--fg);text-transform:uppercase;letter-spacing:.02em}
+.prose ul{padding-left:18px;color:var(--fg-dim)}
+.prose li{margin-bottom:8px}
+.prose li::marker{color:var(--acc)}
+
+/* Карточки стоят вплотную, разделённые тонкими линиями: не набор плиток,
+   а разграфлённый лист. Линии рисуются рамкой самих карточек (box-shadow даёт
+   кольцо снаружи, у соседей они совпадают), а НЕ фоном контейнера сквозь зазоры:
+   при незаполненном последнем ряду фон контейнера светил серым в пустых ячейках. */
+.grid{display:grid;gap:0}
+.grid--2{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+.grid--3{grid-template-columns:repeat(auto-fit,minmax(290px,1fr))}
+.card,.scn,.ph{box-shadow:0 0 0 1px var(--line)}
+
+.card,.scn{background:var(--panel);padding:30px 28px;transition:background .16s;position:relative}
+.card::before,.scn::before{content:'';position:absolute;left:0;top:0;width:0;height:3px;
+  background:var(--acc);transition:width .22s}
+.card:hover,.scn:hover{background:var(--panel2)}
+.card:hover::before,.scn:hover::before{width:100%}
+.card__icon,.scn__icon{font-size:28px;margin-bottom:14px;filter:grayscale(.15)}
+.card__t,.scn__t{margin:0 0 10px;font-size:17px;text-transform:uppercase;letter-spacing:.02em;font-weight:800}
+.card__d,.scn__p{margin:0;color:var(--fg-dim);font-size:15px}
+.scn__s{margin:16px 0 0;font-size:15px;color:var(--fg);border-left:3px solid var(--red);padding-left:14px}
+.scn__s span{color:var(--acc);font-weight:700;text-transform:uppercase;font-size:12px;
+  letter-spacing:.12em;display:block;margin-bottom:4px}
+
+.steps{list-style:none;margin:0;padding:0}
+.step{display:flex;gap:26px;padding:26px 0;border-bottom:1px solid var(--line)}
+.step:hover .step__n{background:var(--acc);color:#000}
+.step__n{font-family:var(--mono);font-size:15px;font-weight:700;color:var(--acc);
+  border:2px solid var(--acc);min-width:44px;height:44px;display:grid;place-items:center;
+  flex:none;transition:.16s}
+.step__t{margin:0 0 6px;font-size:19px;text-transform:uppercase;letter-spacing:.01em;font-weight:800}
+.step__d{margin:0;color:var(--fg-dim);font-size:16px}
+
+.nums{display:grid;gap:0;grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
+.num{background:var(--panel);padding:30px 22px;text-align:left;box-shadow:0 0 0 1px var(--line)}
+.num:nth-child(even) .num__v{color:var(--red)}
+
+.specs{width:100%;border-collapse:collapse;font-size:16px}
+.specs th,.specs td{text-align:left;padding:15px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+.specs tr:hover th,.specs tr:hover td{background:var(--panel)}
+.specs th{color:var(--fg-mute);font-weight:500;width:44%;text-transform:uppercase;
+  font-size:12px;letter-spacing:.1em}
+.specs td{font-family:var(--mono);font-size:15px;color:var(--acc)}
+
+.faq__i{border:1px solid var(--line);margin-bottom:2px;background:var(--panel)}
+.faq__i[open]{border-color:var(--acc)}
+.faq__i summary{padding:20px 24px;cursor:pointer;font-weight:700;list-style:none;
+  text-transform:uppercase;font-size:15px;letter-spacing:.02em}
+.faq__i summary::-webkit-details-marker{display:none}
+.faq__i summary::after{content:'+';float:right;color:var(--acc);font-family:var(--mono);font-size:20px;line-height:1}
+.faq__i[open] summary::after{content:'−'}
+.faq__a{padding:0 24px 22px;color:var(--fg-dim)}
+
+.cta{border:2px solid var(--acc);padding:60px 44px;text-align:center;position:relative;
+  background:linear-gradient(135deg,var(--acc-soft),transparent 60%)}
+/* Уголки-засечки: рамка читается как визирная рамка прицела, а не как рамка картины. */
+.cta::before,.cta::after{content:'';position:absolute;width:22px;height:22px;background:var(--red)}
+.cta::before{left:-2px;top:-2px}
+.cta::after{right:-2px;bottom:-2px}
+.cta__t{margin:0 0 14px;font-size:clamp(26px,3.8vw,44px);text-transform:uppercase;
+  font-weight:900;letter-spacing:-.02em;line-height:1.02}
+.cta__d{margin:0 auto 32px;color:var(--fg-dim);max-width:640px}
+.cta__btns{display:flex;gap:16px;justify-content:center;flex-wrap:wrap}
+
+.ph{margin:0;background:var(--panel);padding:0}
+.ph img{border-bottom:2px solid var(--acc)}
+.ph figcaption{padding:14px 18px;color:var(--fg-dim);font-size:14px}
+
+/* ---------- симулятор дальности ---------- */
+.sim{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--acc);padding:30px}
+.sim__row{display:grid;grid-template-columns:210px 1fr 64px;gap:16px;align-items:center;
+  margin-bottom:18px;font-size:14px}
+.sim__row span{color:var(--fg-dim);text-transform:uppercase;letter-spacing:.08em;font-size:12px}
+.sim__row output{font-family:var(--mono);color:var(--acc);text-align:right;font-size:17px;font-weight:700}
+.sim select,.sel{background:var(--ink);color:var(--fg);border:1px solid var(--line2);
+  padding:12px;font-family:inherit;font-size:15px;width:100%}
+.sim input[type=range]{width:100%;accent-color:var(--acc)}
+.sim__out{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;
+  margin-top:26px;border-top:1px solid var(--line)}
+.sim__out div{text-align:center;background:var(--panel);padding:18px 10px;
+  box-shadow:0 0 0 1px var(--line)}
+.sim__out span{display:block;font-family:var(--mono);font-size:30px;color:var(--acc);font-weight:700}
+.sim__out small{color:var(--fg-mute);font-size:11px;text-transform:uppercase;letter-spacing:.1em}
+.sim__note{color:var(--fg-mute);font-size:13px;margin:20px 0 0}
+
+/* ---------- прошивка ---------- */
+.flsteps{list-style:none;margin:0 0 28px;padding:0}
+.flstep{display:flex;gap:24px;padding:26px 0;border-bottom:1px solid var(--line);opacity:.4;transition:.25s}
+.flstep.is-active,.flstep.is-done{opacity:1}
+.flstep.is-active .flstep__n{background:var(--acc);color:#000;border-color:var(--acc)}
+.flstep.is-done .flstep__n{color:var(--acc);border-color:var(--acc)}
+.flstep__n{font-family:var(--mono);color:var(--fg-mute);border:2px solid var(--line2);
+  min-width:42px;height:42px;display:grid;place-items:center;flex:none;font-weight:700}
+.flstep h3{margin:0 0 10px;font-size:18px;text-transform:uppercase;letter-spacing:.02em;font-weight:800}
+.flstep__hint{color:var(--fg-mute);font-size:14px;margin:8px 0}
+.chip{display:inline-block;margin-left:12px;padding:5px 12px;font-family:var(--mono);
+  font-size:11px;border:1px solid var(--line2);color:var(--fg-mute);text-transform:uppercase;letter-spacing:.08em}
+.chip.ok{color:#000;background:var(--acc);border-color:var(--acc)}
+.chip.err{color:#fff;background:var(--red-d);border-color:var(--red)}
+.chk{display:flex;align-items:center;gap:10px;color:var(--fg-dim);font-size:14px;margin:10px 0 16px}
+.chk input{accent-color:var(--acc)}
+.bar{position:relative;height:30px;background:var(--ink);border:1px solid var(--line2);
+  overflow:hidden;margin-top:18px}
+.bar__f{height:100%;width:0;background:repeating-linear-gradient(135deg,
+  var(--acc) 0 12px, var(--acc-d) 12px 24px);transition:width .2s}
+.bar span{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--mono);
+  font-size:13px;font-weight:700;mix-blend-mode:difference;color:#fff}
+.term{background:#000;border:1px solid var(--line2);padding:18px;font-family:var(--mono);
+  font-size:13px;line-height:1.7;max-height:300px;overflow:auto;color:var(--acc)}
+.term__l{white-space:pre-wrap;word-break:break-word}
+.term__l.err{color:var(--red)}
+.note{border:1px solid var(--line);border-left:4px solid var(--acc);background:var(--panel);
+  padding:22px;margin-top:22px}
+.note--warn{border-left-color:var(--red);background:var(--red-soft)}
+.note p{margin:8px 0 14px;color:var(--fg-dim)}
+
+/* ---------- подвал ---------- */
+.ftr{border-top:2px solid var(--acc);padding:60px 0 44px;color:var(--fg-mute);font-size:14px;
+  background:var(--bg2)}
+.ftr__cols{display:grid;gap:34px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));margin-bottom:36px}
+.ftr__d{margin:16px 0 0;max-width:330px}
+.ftr__nav{display:flex;flex-direction:column;gap:10px}
+.ftr__nav a{color:var(--fg-dim);text-transform:uppercase;font-size:13px;letter-spacing:.08em}
+.ftr__disclaimer{margin:8px 0;font-size:12px;color:var(--fg-mute);opacity:.85}
+.err{padding:110px 24px}
+
+/* ---------- появление при скролле ---------- */
+/* Въезд сбоку, а не всплытие: движение по горизонтали держит диагональный ритм. */
+.reveal{opacity:0;transform:translateY(26px)}
+.reveal.is-in{opacity:1;transform:none;transition:opacity .55s ease,transform .55s cubic-bezier(.2,.8,.2,1)}
+
+@media (max-width:860px){
+  body{font-size:16px;background-size:40px 40px,40px 40px}
+  .nav{display:none}
+  /* На узком экране длинная надпись на кнопке ломалась на две строки и распирала
+     шапку. Не даём переносу случиться и уменьшаем саму кнопку. */
+  .hdr__in{gap:14px}
+  .hdr .btn{margin-left:auto;white-space:nowrap;font-size:11px;padding:9px 13px;
+    box-shadow:3px 3px 0 var(--red-d)}
+  .hdr .btn:hover{box-shadow:4px 4px 0 var(--red)}
+  .logo{font-size:13px;letter-spacing:.14em}
+  .tick__in{animation-duration:24s}
+  .hero{min-height:auto}
+  .hero__inner{padding:64px 24px 72px}
+  .hero::after{right:-40%;width:80%}
+  .stat{border-right:0;padding-right:0;margin-right:28px}
+  .sim__row{grid-template-columns:1fr;gap:6px}
+  .sim__row output{text-align:left}
+  .blk{--pad:60px}
+  .cta{padding:40px 22px}
+  .btn{padding:13px 20px}
+}
+
+/* Уважаем системную настройку: анимации мешают части людей физически. */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  .reveal{opacity:1;transform:none}
+}

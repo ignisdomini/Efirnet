@@ -1,0 +1,26 @@
+{
+    "name":  "Модуль чрезвычайной связи · самосбор SX1268 (433 МГц)",
+    "chip":  "ESP32 + SX1268",
+    "version":  "1.1.0",
+    "band":  "433 МГц",
+    "display":  "экран опционально",
+    "notes":  "диапазон 433 МГц",
+    "parts":  [
+                  {
+                      "path":  "bootloader.bin",
+                      "offset":  4096
+                  },
+                  {
+                      "path":  "partitions.bin",
+                      "offset":  32768
+                  },
+                  {
+                      "path":  "boot_app0.bin",
+                      "offset":  57344
+                  },
+                  {
+                      "path":  "firmware.bin",
+                      "offset":  65536
+                  }
+              ]
+}
