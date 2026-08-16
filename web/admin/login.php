@@ -9,26 +9,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $login = postStr('login');
     $pass  = (string)($_POST['pass'] ?? '');
 
-    // Простая защита от перебора: пять неудач с одного IP — минута паузы.
-    $ipKey = 'try_' . md5($_SERVER['REMOTE_ADDR'] ?? '');
-    $tries = (int)($_SESSION[$ipKey]['n'] ?? 0);
-    $until = (int)($_SESSION[$ipKey]['t'] ?? 0);
+    // Защита от перебора считается в базе, а не в сессии. Счётчик в $_SESSION
+    // обходится тривиально: клиент, который не принимает куки, на каждом запросе
+    // получает новую сессию, и счётчик всегда нулевой. В базе запись переживает
+    // и смену куки, и перезапуск.
+    $ipHash = substr(hash('sha256', ($_SERVER['REMOTE_ADDR'] ?? '') . '|efirnet-login'), 0, 32);
+    $fails  = (int)(q1('SELECT COUNT(*) AS n FROM admin_log
+                        WHERE action = ? AND entity = ? AND ts > (NOW() - INTERVAL 15 MINUTE)',
+                       ['login_fail', $ipHash])['n'] ?? 0);
 
-    if ($tries >= 5 && time() < $until) {
-        $err = 'Слишком много попыток. Подождите минуту.';
+    if ($fails >= 5) {
+        $err = 'Слишком много неудачных попыток. Подождите пятнадцать минут.';
     } else {
         $u = q1('SELECT * FROM admins WHERE login = ?', [$login]);
         if ($u && password_verify($pass, $u['pass_hash'])) {
             session_regenerate_id(true);
             $_SESSION['admin_id'] = (int)$u['id'];
-            unset($_SESSION[$ipKey]);
+            q('DELETE FROM admin_log WHERE action = ? AND entity = ?', ['login_fail', $ipHash]);
             q('UPDATE admins SET last_login = NOW() WHERE id = ?', [(int)$u['id']]);
             header('Location: /admin/');
             exit;
         }
         // Одна и та же формулировка на неверный логин и на неверный пароль:
         // иначе форма подсказывает, какие логины существуют.
-        $_SESSION[$ipKey] = ['n' => $tries + 1, 't' => time() + 60];
+        // Неудачная попытка записывается в журнал: она же служит счётчиком
+        // и заодно видна администратору как след подбора.
+        q('INSERT INTO admin_log (admin_id, action, entity) VALUES (NULL, ?, ?)',
+          ['login_fail', $ipHash]);
+        usleep(300000);      // задержка ответа: перебор становится дороже
         $err = 'Неверный логин или пароль.';
     }
 }
