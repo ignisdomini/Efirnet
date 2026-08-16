@@ -33,7 +33,11 @@ const NEW_ROWS = [
     ['k' => 'Разнос соседних сетей', 'v' => '175 кГц при полосе сигнала 125 кГц — криптосети не мешают друг другу'],
 ];
 
-function walk(mixed $v): mixed {
+// Имя функции с префиксом не для красоты: update.php включает все скрипты
+// tools/ в ОДИН процесс, и две одинаково названные функции роняют страницу
+// фатальной ошибкой «Cannot redeclare». Поймать её нельзя — она возникает
+// при компиляции включаемого файла.
+function efirWalkFrequency(mixed $v): mixed {
     if (is_string($v)) return strtr($v, TEXT);
     if (!is_array($v)) return $v;
 
@@ -46,14 +50,14 @@ function walk(mixed $v): mixed {
                 if (!$replaced) { foreach (NEW_ROWS as $n) $rows[] = $n; $replaced = true; }
                 continue;
             }
-            $rows[] = walk($r);
+            $rows[] = efirWalkFrequency($r);
         }
         $v['rows'] = $rows;
-        foreach ($v as $k => $x) if ($k !== 'rows') $v[$k] = walk($x);
+        foreach ($v as $k => $x) if ($k !== 'rows') $v[$k] = efirWalkFrequency($x);
         return $v;
     }
 
-    foreach ($v as $k => $x) $v[$k] = walk($x);
+    foreach ($v as $k => $x) $v[$k] = efirWalkFrequency($x);
     return $v;
 }
 
@@ -63,7 +67,7 @@ foreach (qall('SELECT id, page_id, type, data FROM blocks ORDER BY id') as $b) {
     // Сравниваем разобранные данные, а не JSON-строки: база хранит юникод
     // экранированным, и побайтовое сравнение объявило бы изменённым каждый блок.
     $data = json_decode((string)$b['data'], true) ?: [];
-    $walked = walk($data);
+    $walked = efirWalkFrequency($data);
     if ($walked === $data) continue;
     $new = json_encode($walked, JSON_UNESCAPED_UNICODE);
     $hits++;

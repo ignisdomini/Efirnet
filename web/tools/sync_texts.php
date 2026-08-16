@@ -30,10 +30,12 @@ $replacements = [
          . 'Любой может прочитать, что именно делает устройство',
 ];
 
-function walk(mixed $v, array $map): mixed {
+// Префикс обязателен: update.php включает все скрипты tools/ в один процесс,
+// и одноимённая функция в соседнем файле уронит страницу «Cannot redeclare».
+function efirWalkTexts(mixed $v, array $map): mixed {
     if (is_string($v)) return strtr($v, $map);
     if (!is_array($v)) return $v;
-    foreach ($v as $k => $x) $v[$k] = walk($x, $map);
+    foreach ($v as $k => $x) $v[$k] = efirWalkTexts($x, $map);
     return $v;
 }
 
@@ -43,7 +45,7 @@ foreach (qall('SELECT id, page_id, type, data FROM blocks ORDER BY id') as $b) {
     // Сравниваем разобранные данные, а не строки JSON: база хранит юникод
     // экранированным, и побайтовое сравнение объявило бы изменённым каждый блок.
     $data = json_decode((string)$b['data'], true) ?: [];
-    $new  = walk($data, $replacements);
+    $new  = efirWalkTexts($data, $replacements);
     if ($new === $data) continue;
     $n++;
     echo "блок #{$b['id']} ({$b['type']}, страница {$b['page_id']})\n";
