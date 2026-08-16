@@ -38,6 +38,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ['Меню',        runTool('sync_menu.php')],
         ['Страницы',    runTool('sync_pages.php', ['--apply'])],
         ['Частоты',     runTool('sync_frequency.php', ['--apply'])],
+        ['Тексты',      runTool('sync_texts.php', ['--apply'])],
         ['Версия статики', runTool('bump_assets.php')],
     ];
     adminLog('site_update', 'update.php');
