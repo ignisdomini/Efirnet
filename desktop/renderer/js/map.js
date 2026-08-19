@@ -24,8 +24,13 @@ function nodeIcon(name, fresh, alarm) {
 }
 
 export function initMap() {
+  // Leaflet с версии 1.9 подставляет в угол карты свой значок с флагом.
+  // Убираем префикс целиком, оставляя ссылку на саму библиотеку текстом.
+  // Строка «© OpenStreetMap» остаётся обязательно: этого требует лицензия
+  // картографических данных ODbL, и убирать её нельзя.
   map = L.map('map', { zoomControl: true, attributionControl: true })
     .setView([55.75, 37.62], 5);
+  map.attributionControl.setPrefix('Leaflet');
 
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,

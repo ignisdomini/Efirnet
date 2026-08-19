@@ -7,8 +7,13 @@
   const focusLat = parseFloat(params.get('lat'));
   const focusLon = parseFloat(params.get('lon'));
 
+  // Leaflet с версии 1.9 подставляет в угол карты свой значок с флагом.
+  // Убираем префикс целиком, оставляя ссылку на саму библиотеку текстом.
+  // Строка «© OpenStreetMap» остаётся обязательно: этого требует лицензия
+  // картографических данных ODbL, и убирать её нельзя.
   const map = L.map(el, { zoomControl: true, attributionControl: true })
     .setView([55.75, 37.62], 4);   // умолчание — центр европейской части
+  map.attributionControl.setPrefix('<a href="https://leafletjs.com" rel="noopener">Leaflet</a>');
 
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
