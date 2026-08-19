@@ -8,8 +8,19 @@ function renderBlock(array $b): void {
     $d  = $b['data'];
     $fn = 'block_' . preg_replace('/[^a-z_]/', '', (string)$b['type']);
     if (!function_exists($fn)) return;
+    // Якорь секции. Без него ссылки вида «/#features» и кнопки «Как это работает»
+    // никуда не ведут: браузеру не за что зацепиться, и нажатие выглядит
+    // неработающей кнопкой. Имя берём из поля anchor, если его задали в админке,
+    // иначе — из типа блока, и только для ПЕРВОГО блока такого типа на странице:
+    // два одинаковых id на одной странице сделали бы переход непредсказуемым.
+    static $seen = [];
+    $anchor = trim((string)($d['anchor'] ?? ''));
+    if ($anchor === '' && !isset($seen[$b['type']])) $anchor = (string)$b['type'];
+    $seen[$b['type']] = true;
+    $idAttr = preg_match('/^[a-z0-9\-]{1,32}$/', $anchor) ? ' id="' . e($anchor) . '"' : '';
+
     // data-block — чтобы аналитика считала, какие блоки реально досмотрели
-    echo '<section class="blk blk-' . e($b['type']) . ' reveal" data-block="' . (int)$b['id']
+    echo '<section' . $idAttr . ' class="blk blk-' . e($b['type']) . ' reveal" data-block="' . (int)$b['id']
        . '" data-block-type="' . e($b['type']) . '">';
     $fn($d);
     echo '</section>';
