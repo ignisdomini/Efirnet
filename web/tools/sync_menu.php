@@ -25,13 +25,15 @@ foreach (GONE_URLS as $u) {
 
 $have = array_column(qall('SELECT url FROM menu'), 'url');
 $ins  = db()->prepare('INSERT INTO menu (title, url, sort, visible) VALUES (?,?,?,1)');
-$sort = db()->prepare('UPDATE menu SET sort = ? WHERE url = ?');
+$sort = db()->prepare('UPDATE menu SET sort = ?, title = ? WHERE url = ?');
 $added = [];
 foreach (seedMenu() as $i => [$title, $url]) {
     if (in_array($url, $have, true)) {
         // Порядок выравниваем всегда: иначе новый раздел встанет в конец списка,
         // хотя по смыслу его место в середине.
-        $sort->execute([$i, $url]);
+        // Заодно выравниваем название: короткий пункт может понадобиться,
+        // когда меню перестаёт помещаться в строку.
+        $sort->execute([$i, $title, $url]);
         continue;
     }
     $ins->execute([$title, $url, $i]);
