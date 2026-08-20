@@ -46,7 +46,6 @@ void storageBegin() {
     }
     strlcpy(s.name, nm.c_str(), sizeof(s.name));
 
-    s.mode         = prefs.getUChar("mode", MODE_AUTO);
     s.channel      = prefs.getUChar("ch", DEFAULT_CHANNEL);
     s.active_group = prefs.getUInt("agrp", 0);
     s.subs         = prefs.getUInt("subs", DEFAULT_SUBS) | (1UL << EFIR_CH_SOS);  // ЧС не отключается
@@ -61,12 +60,9 @@ void storageBegin() {
         s.pos.alt_m = -32768; s.pos.acc_m = 255; s.pos.age_min = 255;
     }
 
-    strlcpy(s.wifi_ssid, prefs.isKey("wssid") ? prefs.getString("wssid").c_str() : "", sizeof(s.wifi_ssid));
-    strlcpy(s.wifi_pass, prefs.isKey("wpass") ? prefs.getString("wpass").c_str() : "", sizeof(s.wifi_pass));
-    strlcpy(s.server,    prefs.isKey("srv")   ? prefs.getString("srv").c_str()   : DEFAULT_SERVER, sizeof(s.server));
-    strlcpy(s.token,     prefs.isKey("tok")   ? prefs.getString("tok").c_str()   : "", sizeof(s.token));
     s.tx_power  = (int8_t)prefs.getChar("pwr", (int8_t)RF_POWER_DBM);
     s.pair_code = prefs.getUInt("paircode", 0);
+    s.beacon_sec = (uint16_t)prefs.getUShort("bcn", BEACON_PERIOD_MS / 1000);
 
     loadGroups();
     loadNetwork();
@@ -75,19 +71,32 @@ void storageBegin() {
                   network().enabled ? network().name : "нет");
 }
 
+static char lastCrash[40] = "";
+
+void storageNoteCrash(const char *reason) {
+    strlcpy(lastCrash, reason ? reason : "", sizeof(lastCrash));
+    prefs.putString("crashwhy", lastCrash);
+    prefs.putUShort("crashn", (uint16_t)(prefs.getUShort("crashn", 0) + 1));
+}
+
+const char *storageLastCrash() {
+    if (!lastCrash[0] && prefs.isKey("crashwhy")) {
+        strlcpy(lastCrash, prefs.getString("crashwhy").c_str(), sizeof(lastCrash));
+    }
+    return lastCrash;
+}
+
+uint16_t storageCrashCount() { return prefs.getUShort("crashn", 0); }
+
 void storageSaveSettings() {
     prefs.putString("name", s.name);
-    prefs.putUChar("mode", s.mode);
     prefs.putUChar("ch", s.channel);
     prefs.putUInt("agrp", s.active_group);
     prefs.putUInt("subs", s.subs | (1UL << EFIR_CH_SOS));
     prefs.putBytes("pos", &s.pos, sizeof(EfirGeo));
-    prefs.putString("wssid", s.wifi_ssid);
-    prefs.putString("wpass", s.wifi_pass);
-    prefs.putString("srv", s.server);
-    prefs.putString("tok", s.token);
     prefs.putChar("pwr", s.tx_power);
     prefs.putUInt("paircode", s.pair_code);
+    prefs.putUShort("bcn", s.beacon_sec);
 }
 
 // ---------------- каналы ----------------

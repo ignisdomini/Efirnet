@@ -5,7 +5,11 @@ import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
 /** Статус доставки — то, что в мессенджере показывается галочками. */
-enum class Delivery { PENDING, SENT_AIR, ACKED, ONLINE, FAILED }
+enum class Delivery {
+    PENDING, SENT_AIR, ACKED, FAILED,
+    /** Осталось от прежнего онлайн-контура: в старой переписке такие записи есть. */
+    ONLINE,
+}
 
 @Entity(
     tableName = "messages",

@@ -11,6 +11,15 @@ import ru.efirnet.app.proto.Channels
 import ru.efirnet.app.proto.EfirCrypto
 import ru.efirnet.app.proto.Proto
 
+/** Строка сканера: сколько посылок услышано от чужой сети и с каким уровнем. */
+data class ScanNet(
+    val id: String,
+    val name: String,
+    val freq: Double,
+    val hits: Int,
+    val rssi: Int,
+)
+
 class EfirViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo = EfirRepository.get(app)
@@ -85,7 +94,6 @@ class EfirViewModel(app: Application) : AndroidViewModel(app) {
         _seenBump.value++
         repo.openThread = channel to groupId    // по открытому чату уведомление не шлём
         repo.setChannel(channel, groupId)
-        repo.watchChannel(channel)              // онлайн-лента следует за открытым чатом
     }
 
     fun setAppVisible(visible: Boolean) { repo.appVisible = visible }
@@ -128,27 +136,10 @@ class EfirViewModel(app: Application) : AndroidViewModel(app) {
         _blocked.value = repo.store.blocked()
     }
 
-    // ------------------------------------------------------------------ онлайн
-    val onlineUp = repo.onlineUp
-
-    private val _onlineEnabled = MutableStateFlow(repo.store.onlineEnabled)
-    val onlineEnabled = _onlineEnabled.asStateFlow()
-
-    var serverUrl: String
-        get() = repo.store.serverUrl
-        set(v) { repo.setOnline(_onlineEnabled.value, v) }
-
-    fun setOnline(enabled: Boolean) {
-        repo.setOnline(enabled)
-        _onlineEnabled.value = enabled
-    }
-
     /** Как сейчас доставляются сообщения — это видно в шапке чата. */
     fun transportLabel(): String = when {
         status.value.connected && activeNetwork.value != null -> "криптосеть"
         status.value.connected -> "эфир"
-        _onlineEnabled.value && onlineUp.value -> "через интернет"
-        _onlineEnabled.value -> "сервер недоступен"
         else -> "нет связи"
     }
 
@@ -171,6 +162,11 @@ class EfirViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearSendError() { _sendError.value = null }
+
+    /** Точка, выбранная на карте, уходит в тот чат, что открыт сейчас. */
+    fun sendPoint(lat: Double, lon: Double) = viewModelScope.launch {
+        repo.sendPoint(_openChannel.value, _openGroup.value, lat, lon)
+    }
 
     fun sendGeo() = viewModelScope.launch {
         repo.sendGeo(_openChannel.value, _openGroup.value, "")
@@ -205,11 +201,7 @@ class EfirViewModel(app: Application) : AndroidViewModel(app) {
             return if (hasModule) null else "Шифрованный канал работает только через модуль"
         }
 
-        if (hasModule) return null
-        // Через интернет ходят только тревога и координация поиска.
-        if (_onlineEnabled.value && def.online) return null
-        return if (def.online) "Подключите модуль или включите онлайн-режим"
-        else "Этот канал работает только в эфире — подключите модуль"
+        return if (hasModule) null else "Подключите модуль — сеть работает только в эфире"
     }
 
     // ------------------------------------------------------------------ группы
@@ -290,6 +282,123 @@ class EfirViewModel(app: Application) : AndroidViewModel(app) {
     val chipMaxPower: Int get() = 22
 
     fun setPairCode(code: Int) = repo.setPairCode(code)
+
+    // ------------------------------------------------------ уведомления и список
+    private val _muted = MutableStateFlow(emptySet<String>())
+    val muted = _muted.asStateFlow()
+
+    private val _hiddenChannels = MutableStateFlow(repo.store.hiddenChannels())
+    val hiddenChannels = _hiddenChannels.asStateFlow()
+
+    private fun muteKey(ch: Int, grp: Int) = "$ch:$grp"
+
+    fun isMuted(ch: Int, grp: Int): Boolean = repo.store.isMuted(ch, grp)
+
+    fun toggleMute(ch: Int, grp: Int) {
+        val now = !repo.store.isMuted(ch, grp)
+        repo.store.setMuted(ch, grp, now)
+        // Пересобираем множество целиком: подписка на StateFlow не заметит
+        // изменения внутри того же объекта.
+        _muted.value = if (now) _muted.value + muteKey(ch, grp) else _muted.value - muteKey(ch, grp)
+    }
+
+    /**
+     * Убрать канал с главного экрана. Переписка остаётся в базе, снимается
+     * только подписка на модуле — иначе он продолжал бы копить то, чего
+     * человек видеть не хочет.
+     */
+    fun hideChannel(n: Int) {
+        repo.store.setChannelHidden(n, true)
+        _hiddenChannels.value = repo.store.hiddenChannels()
+        repo.subscribe(n, false)
+    }
+
+    fun showAllChannels() {
+        val was = repo.store.hiddenChannels()
+        repo.store.showAllChannels()
+        _hiddenChannels.value = emptySet()
+        was.forEach { repo.subscribe(it, true) }
+    }
+
+    // ------------------------------------------------------ сканер эфира
+    /** Уровень по частотам: ключ — частота в МГц, значение — дБм. */
+    private val _scanRssi = MutableStateFlow(emptyMap<Double, Int>())
+    val scanRssi = _scanRssi.asStateFlow()
+
+    /** Что услышано от чужих сетей. */
+    private val _scanNets = MutableStateFlow(emptyList<ScanNet>())
+    val scanNets = _scanNets.asStateFlow()
+
+    private val _scanMode = MutableStateFlow("off")
+    val scanMode = _scanMode.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            repo.ble.events.collect { ev ->
+                if (ev.optString("ev") != "scan") return@collect
+                when {
+                    ev.has("state") -> {
+                        val st = ev.optString("state")
+                        if (st == "stop") _scanMode.value = "off"
+                        if (st == "start") {
+                            _scanMode.value = ev.optString("mode")
+                            // Прошлый проход стираем: смешивать замеры разных
+                            // запусков нельзя, обстановка между ними меняется.
+                            _scanRssi.value = emptyMap()
+                            _scanNets.value = emptyList()
+                        }
+                    }
+                    ev.optString("mode") == "rssi" -> {
+                        // Весь проход приходит одним сообщением: массив уровней
+                        // плюс начальная частота и шаг. По одной точке за раз
+                        // модуль слал раньше — этот поток и ронял связь.
+                        val arr = ev.optJSONArray("r") ?: return@collect
+                        val from = ev.optDouble("from", 868.7)
+                        val step = ev.optDouble("step", 0.025)
+                        val map = LinkedHashMap<Double, Int>(arr.length())
+                        for (i in 0 until arr.length()) {
+                            map[from + step * i] = arr.optInt(i, -128)
+                        }
+                        _scanRssi.value = map
+                    }
+                    ev.optString("mode") == "nets" -> {
+                        val id = ev.optString("id")
+                        val row = ScanNet(
+                            id = id,
+                            name = ev.optString("name", id),
+                            freq = ev.optDouble("freq", 0.0),
+                            hits = ev.optInt("hits"),
+                            rssi = ev.optInt("rssi", -128),
+                        )
+                        _scanNets.value = (_scanNets.value.filter { it.id != id } + row)
+                            .sortedByDescending { it.hits }
+                    }
+                }
+            }
+        }
+    }
+
+    fun startScan(mode: String) {
+        _scanMode.value = mode
+        repo.setScan(mode)
+    }
+
+    fun stopScan() {
+        _scanMode.value = "off"
+        repo.setScan("off")
+    }
+
+    // ------------------------------------------------------ модуль
+    private val _beaconSec = MutableStateFlow(repo.store.beaconSec)
+    val beaconSec = _beaconSec.asStateFlow()
+
+    fun setBeacon(sec: Int) {
+        repo.store.beaconSec = sec
+        _beaconSec.value = sec
+        repo.setBeacon(sec)
+    }
+
+    fun rebootModule() = repo.rebootModule()
 
     fun setTxPower(dbm: Int) {
         val clamped = dbm.coerceIn(2, chipMaxPower)

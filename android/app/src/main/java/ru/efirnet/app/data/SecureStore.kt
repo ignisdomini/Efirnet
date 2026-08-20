@@ -89,22 +89,57 @@ class SecureStore(context: Context) {
         return if (min == Long.MAX_VALUE) 0L else min
     }
 
-    // ------------------------------------------------------------- онлайн-режим
-    var onlineEnabled: Boolean
-        get() = prefs.getBoolean("online", false)
-        set(v) = prefs.edit().putBoolean("online", v).apply()
-
-    var serverUrl: String
-        get() = prefs.getString("server", "https://efirnet.ru") ?: "https://efirnet.ru"
-        set(v) = prefs.edit().putString("server", v.trim().trimEnd('/')).apply()
-
+    // ------------------------------------------------------------- уведомления
     /**
-     * Идентификатор в онлайне из диапазона 0x7F000000+, чтобы не пересечься
-     * с настоящими модулями. Выдаётся сервером при первой отправке.
+     * Беззвучные разговоры. Канал остаётся в списке и продолжает принимать —
+     * молчит только уведомление. Ключ на пару канал+группа, потому что группы
+     * живут в одном канале 26 и глушить их скопом было бы неверно.
+     *
+     * Канал ЧС в этот список не попадает никогда: беззвучная тревога
+     * противоречит самому смыслу устройства.
      */
-    var webId: Int
-        get() = prefs.getInt("webid", 0)
-        set(v) = prefs.edit().putInt("webid", v).apply()
+    fun isMuted(channel: Int, groupId: Int = 0): Boolean =
+        channel != ru.efirnet.app.proto.Proto.CH_SOS &&
+            prefs.getBoolean("mute_${channel}_$groupId", false)
+
+    fun setMuted(channel: Int, groupId: Int, muted: Boolean) {
+        if (channel == ru.efirnet.app.proto.Proto.CH_SOS) return
+        prefs.edit().putBoolean("mute_${channel}_$groupId", muted).apply()
+    }
+
+    // ------------------------------------------------------------- список каналов
+    /**
+     * Убранные из списка каналы. Именно убранные, а не удалённые: подписка
+     * на модуле снимается, но переписка остаётся в базе, и канал возвращается
+     * из настроек. Настоящее удаление истории — отдельное действие, и путать
+     * их нельзя: человек, прячущий «Барахолку» с главного экрана, не ожидает
+     * потерять переписку.
+     */
+    fun hiddenChannels(): Set<Int> =
+        (prefs.getStringSet("hidden_ch", emptySet()) ?: emptySet())
+            .mapNotNull { it.toIntOrNull() }.toSet()
+
+    fun setChannelHidden(n: Int, hidden: Boolean) {
+        // Канал ЧС спрятать нельзя. Это не забота о порядке в списке:
+        // человек, убравший тревогу с глаз, узнает о беде последним.
+        if (n == ru.efirnet.app.proto.Proto.CH_SOS) return
+        val cur = hiddenChannels().toMutableSet()
+        if (hidden) cur.add(n) else cur.remove(n)
+        prefs.edit().putStringSet("hidden_ch", cur.map { it.toString() }.toSet()).apply()
+    }
+
+    fun showAllChannels() {
+        prefs.edit().remove("hidden_ch").apply()
+    }
+
+    // ------------------------------------------------------------- маяк
+    /**
+     * Период маяка в секундах, 0 — выключен. Хранится и здесь тоже, чтобы
+     * экран настроек показывал выбранное значение до того, как модуль ответит.
+     */
+    var beaconSec: Int
+        get() = prefs.getInt("bcn", 60)
+        set(v) = prefs.edit().putInt("bcn", v).apply()
 
     /** Монотонный счётчик сообщений криптосети: защита от повтора записанного. */
     fun nextCounter(): Int {

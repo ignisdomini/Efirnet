@@ -194,3 +194,86 @@ void radioHalStartReceive() {
 uint32_t radioHalTimeOnAirUs(size_t len)   { return radio.getTimeOnAir(len); }
 float    radioHalRssi()                    { return radio.getRSSI(); }
 float    radioHalSnr()                     { return radio.getSNR(); }
+
+// ------------------------------------------------------------------ сканер
+// Перестройка на произвольный профиль. Нужна только сканеру: на время обхода
+// узел уходит со своей сети и её трафика не слышит — это плата за обзор.
+bool radioHalScanTune(float freqMhz, float bwKhz, uint8_t sf, uint16_t syncword) {
+    radio.standby();
+    // Диапазон приёма шире разрешённого для передачи, и это не оплошность:
+    // слушать можно где угодно, ограничение накладывается на излучение.
+    // Именно поэтому сканер видит и сети, стоящие вне российского участка.
+    if (radio.setFrequency(freqMhz) != RADIOLIB_ERR_NONE) return false;
+    if (radio.setBandwidth(bwKhz)   != RADIOLIB_ERR_NONE) return false;
+    if (radio.setSpreadingFactor(sf) != RADIOLIB_ERR_NONE) return false;
+#if defined(RADIO_IS_SX126X)
+    radio.setSyncWord((uint8_t)(syncword >> 8), (uint8_t)(syncword & 0xFF));
+#else
+    radio.setSyncWord((uint8_t)(syncword >> 8));
+#endif
+    radio.startReceive();
+
+#if defined(RADIO_IS_SX126X)
+    // Без этой строки сканер считает нули, и это не сразу видно.
+    //
+    // startReceive() в RadioLib разрешает записывать только четыре прерывания:
+    // RX_DONE, TIMEOUT, CRC_ERR и HEADER_VALID. Прерывание преамбулы в набор
+    // не входит, а SX126x регистрирует в IrqStatus ТОЛЬКО разрешённые события.
+    // То есть getIrqFlags() никогда не покажет преамбулу, сколько бы её
+    // ни ловил приёмник. Обнаружено на живых платах: сканер бодро обходил
+    // профили и стабильно отчитывался «тихо», стоя рядом с работающим узлом.
+    radio.setIrqFlags(RADIOLIB_SX126X_IRQ_RX_DONE |
+                      RADIOLIB_SX126X_IRQ_TIMEOUT |
+                      RADIOLIB_SX126X_IRQ_CRC_ERR |
+                      RADIOLIB_SX126X_IRQ_HEADER_VALID |
+                      RADIOLIB_SX126X_IRQ_PREAMBLE_DETECTED);
+
+    // Начинаем выдержку с чистого листа. Флаги защёлкиваются и переживают
+    // перестройку, поэтому событие, случившееся на прошлом профиле, было бы
+    // засчитано следующему. Ошибка не абстрактная: на живых платах посылка
+    // ЭФИРНЕТа на 868.95 оказалась записана Meshtastic — сканер отвечал
+    // на вопрос «кто в эфире» уверенно и неверно.
+    radio.clearIrqFlags(RADIOLIB_SX126X_IRQ_ALL);
+#endif
+    return true;
+}
+
+/**
+ * Мгновенный уровень в эфире, а не уровень последнего принятого пакета.
+ * Разница существенная: getRSSI() без аргумента отдаёт замер по пакету, и на
+ * пустой частоте он покажет то, что осталось от прошлой посылки.
+ */
+float radioHalRssiNow() {
+#if defined(RADIO_IS_SX126X)
+    return radio.getRSSI(false);
+#else
+    return radio.getRSSI(false, false);
+#endif
+}
+
+/**
+ * Услышал ли приёмник хоть что-то с момента прошлого вызова.
+ *
+ * Считаем три события, и каждое означает своё:
+ *   преамбула   — кто-то передаёт этой модуляцией, синхрослово ещё не сверено;
+ *   заголовок   — синхрослово совпало, то есть это именно данная сеть;
+ *   принят кадр — пакет дошёл целиком.
+ * Для ответа «здесь кто-то есть» годится любое, поэтому объединяем: полагаться
+ * на одну преамбулу нельзя, у SX127x её отдельного флага нет вовсе.
+ */
+bool radioHalPreambleSeen() {
+#if defined(RADIO_IS_SX126X)
+    const uint32_t mask = RADIOLIB_SX126X_IRQ_PREAMBLE_DETECTED |
+                          RADIOLIB_SX126X_IRQ_HEADER_VALID |
+                          RADIOLIB_SX126X_IRQ_RX_DONE;
+    const uint32_t irq = radio.getIrqFlags();
+    const bool seen = (irq & mask) != 0;
+    if (seen) radio.clearIrqFlags(mask);
+    return seen;
+#else
+    // У SX127x флага преамбулы нет — довольствуемся признаком принятого кадра.
+    const bool seen = (radio.getIrqFlags() & RADIOLIB_SX127X_CLEAR_IRQ_FLAG_RX_DONE) != 0;
+    if (seen) radio.clearIrqFlags(RADIOLIB_SX127X_CLEAR_IRQ_FLAG_RX_DONE);
+    return seen;
+#endif
+}

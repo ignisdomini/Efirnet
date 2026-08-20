@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -45,11 +46,12 @@ fun SettingsScreen(
     legalMaxPower: Int,
     chipMaxPower: Int,
     onTxPower: (Int) -> Unit,
-    onlineEnabled: Boolean,
-    onlineUp: Boolean,
-    serverUrl: String,
-    onOnlineToggle: (Boolean) -> Unit,
-    onServerUrl: (String) -> Unit,
+    beaconSec: Int,
+    onBeacon: (Int) -> Unit,
+    hiddenChannels: Set<Int>,
+    onShowAllChannels: () -> Unit,
+    onReboot: () -> Unit,
+    onScanner: () -> Unit,
     onPairCode: (Int) -> Unit,
     hasSavedDevice: Boolean,
     onDisconnect: () -> Unit,
@@ -58,7 +60,6 @@ fun SettingsScreen(
     onBack: () -> Unit,
 ) {
     var nick by remember { mutableStateOf(nickname) }
-    var server by remember { mutableStateOf(serverUrl) }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -113,6 +114,44 @@ fun SettingsScreen(
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Efir.FgDim),
                     ) { Text("Выбрать модуль") }
                 }
+
+                if (status.connected) {
+                    Spacer(Modifier.height(8.dp))
+                    var askReboot by remember { mutableStateOf(false) }
+                    OutlinedButton(
+                        onClick = { askReboot = true },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Efir.FgDim),
+                    ) { Text("Перезагрузить модуль") }
+
+                    // Спрашиваем подтверждение: модуль может стоять на мачте
+                    // или в другом помещении, и случайное нажатие оставит группу
+                    // без связи на те полминуты, что он поднимается.
+                    if (askReboot) {
+                        AlertDialog(
+                            onDismissRequest = { askReboot = false },
+                            containerColor = Efir.Panel,
+                            title = { Text("Перезагрузить модуль?", color = Efir.Fg) },
+                            text = {
+                                Text(
+                                    "Настройки, ключи и подписки сохранятся — это обычный " +
+                                        "перезапуск. Связь пропадёт примерно на полминуты, " +
+                                        "и всё это время узел не будет переносить чужие сообщения.",
+                                    color = Efir.FgDim, fontSize = 13.sp, lineHeight = 18.sp,
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = { askReboot = false; onReboot() }) {
+                                    Text("Перезагрузить", color = Efir.Warn)
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { askReboot = false }) {
+                                    Text("Отмена", color = Efir.FgDim)
+                                }
+                            },
+                        )
+                    }
+                }
             }
 
             Spacer(Modifier.height(16.dp))
@@ -132,14 +171,27 @@ fun SettingsScreen(
             }
 
             Spacer(Modifier.height(22.dp))
-            OnlineSection(
-                enabled = onlineEnabled,
-                up = onlineUp,
-                serverUrl = server,
-                hasModule = status.connected,
-                onToggle = onOnlineToggle,
-                onServer = { server = it; onServerUrl(it) },
-            )
+            Text("ЭФИР", color = Efir.FgMute, fontSize = 11.sp, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height(8.dp))
+            GlowCard(accent = Efir.Accent) {
+                Text("Сканер эфира", color = Efir.Fg, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Посмотреть, насколько занят участок и слышно ли рядом чужие сети. " +
+                        "На время обзора связь приостанавливается.",
+                    color = Efir.FgDim, fontSize = 12.sp, lineHeight = 17.sp,
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = onScanner, enabled = status.connected) { Text("Открыть сканер") }
+            }
+
+            Spacer(Modifier.height(22.dp))
+            BeaconSection(current = beaconSec, hasModule = status.connected, onBeacon = onBeacon)
+
+            if (hiddenChannels.isNotEmpty()) {
+                Spacer(Modifier.height(22.dp))
+                HiddenChannelsSection(hidden = hiddenChannels, onShowAll = onShowAllChannels)
+            }
 
             Spacer(Modifier.height(22.dp))
             PowerSection(
@@ -393,85 +445,99 @@ private fun PairCodeSection(codeSet: Boolean, onSave: (Int) -> Unit) {
 }
 
 /**
- * Онлайн-режим: приложение работает и без модуля — через сервер.
- * Это не замена эфиру, а дополнение: в лесу сервера не будет, а модуль будет.
+ * Период маяка.
+ *
+ * Маяк — самый частый пакет в сети: это по нему узел появляется на карте
+ * и попадает в списки соседей. Настройка редкая по надобности, но важная
+ * по последствиям: она разом задаёт заметность узла, расход батареи и долю
+ * занятого эфира, поэтому варианты заданы списком, а не свободным вводом.
  */
 @Composable
-private fun OnlineSection(
-    enabled: Boolean,
-    up: Boolean,
-    serverUrl: String,
-    hasModule: Boolean,
-    onToggle: (Boolean) -> Unit,
-    onServer: (String) -> Unit,
-) {
-    Text("ОНЛАЙН-РЕЖИМ", color = Efir.FgMute, fontSize = 11.sp, letterSpacing = 1.4.sp)
+private fun BeaconSection(current: Int, hasModule: Boolean, onBeacon: (Int) -> Unit) {
+    Text("МАЯК", color = Efir.FgMute, fontSize = 11.sp, letterSpacing = 1.4.sp)
     Spacer(Modifier.height(8.dp))
 
-    GlowCard(accent = Efir.Accent2, glowing = enabled && up) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(
-                checked = enabled,
-                onCheckedChange = onToggle,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Efir.Accent2,
-                    checkedTrackColor = Efir.Accent2.copy(alpha = 0.4f),
-                ),
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Работать через интернет", color = Efir.Fg, fontSize = 14.sp)
+    GlowCard(accent = Efir.Accent) {
+        Text("Как часто узел объявляет о себе", color = Efir.Fg, fontSize = 14.sp)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Раз в этот срок модуль отправляет «я здесь» с именем, зарядом и позицией. " +
+                "По этим посылкам вас видят соседи и карта сети.",
+            color = Efir.FgDim, fontSize = 12.sp, lineHeight = 17.sp,
+        )
+        Spacer(Modifier.height(12.dp))
+
+        val options = listOf(
+            0 to "выкл",
+            15 to "15 с",
+            30 to "30 с",
+            60 to "1 мин",
+            300 to "5 мин",
+            900 to "15 мин",
+            1800 to "30 мин",
+        )
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { (sec, label) ->
+                val active = sec == current
                 Text(
-                    when {
-                        !enabled -> "выключено — только эфир через модуль"
-                        up -> "сервер отвечает"
-                        else -> "сервер недоступен"
-                    },
-                    color = when {
-                        !enabled -> Efir.FgMute
-                        up -> Efir.Accent2
-                        else -> Efir.Warn
-                    },
-                    fontSize = 11.sp,
+                    label,
+                    color = if (active) Color.Black else Efir.Fg,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (active) Efir.Accent else Efir.Panel)
+                        .clickable(enabled = hasModule) { onBeacon(sec) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                 )
             }
         }
 
-        if (enabled) {
-            Spacer(Modifier.height(12.dp))
-            EditableField(
-                label = "Адрес сервера",
-                value = serverUrl,
-                placeholder = "не задан",
-                hint = "Полный адрес с https://",
-                onSave = onServer,
-            )
-        }
-
         Spacer(Modifier.height(10.dp))
         Text(
-            if (hasModule)
-                "Модуль подключён — сообщения идут в эфир. Онлайн подхватит то, что вынесли " +
-                    "в интернет другие узлы."
-            else
-                "Модуля нет — сообщения идут через сервер. Так можно оставаться на связи " +
-                    "из города, пока группа в поле.",
-            color = Efir.FgDim, fontSize = 12.sp, lineHeight = 17.sp,
+            when {
+                current == 0 ->
+                    "Маяк выключен. Узел продолжает переносить чужие сообщения, но сам " +
+                        "о себе не объявляет: на карте его не будет, и соседи не узнают, " +
+                        "что он рядом."
+                current <= 30 ->
+                    "Частый маяк заметно греет эфир и батарею. На общей частоте десяток " +
+                        "узлов с таким периодом займут канал одними приветствиями — " +
+                        "разумно только для короткой отладки."
+                current >= 900 ->
+                    "Редкий маяк экономит батарею, но узел успевает выпасть из списка " +
+                        "соседей между посылками и выглядит пропавшим, хотя работает."
+                else ->
+                    "Разумный баланс: узел уверенно держится на карте, эфир почти не " +
+                        "занят, батарея тратится на приём, а не на объявления."
+            },
+            color = if (current == 0 || current <= 30) Efir.Warn else Efir.FgMute,
+            fontSize = 11.sp, lineHeight = 15.sp,
         )
 
-        Spacer(Modifier.height(8.dp))
+        if (!hasModule) {
+            Spacer(Modifier.height(8.dp))
+            Text("Подключите модуль, чтобы изменить период.", color = Efir.FgMute, fontSize = 11.sp)
+        }
+    }
+}
+
+/** Каналы, убранные с главного экрана. Возвращаются отсюда — все разом. */
+@Composable
+private fun HiddenChannelsSection(hidden: Set<Int>, onShowAll: () -> Unit) {
+    Text("УБРАННЫЕ КАНАЛЫ", color = Efir.FgMute, fontSize = 11.sp, letterSpacing = 1.4.sp)
+    Spacer(Modifier.height(8.dp))
+    GlowCard(accent = Efir.Accent) {
         Text(
-            "Через интернет ходят только «ЧС и тревога» и «Поиск и спасение» — там связь " +
-                "нужна и на другом конце страны. Остальные каналы живут исключительно в эфире: " +
-                "их не выносит наружу ни один шлюз, и читать их можно только рядом с модулем.",
-            color = Efir.FgMute, fontSize = 11.sp, lineHeight = 15.sp,
+            hidden.sorted().joinToString(", ") { Channels.title(it) },
+            color = Efir.FgDim, fontSize = 13.sp, lineHeight = 18.sp,
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
-            "Сервер хранит сообщения 7 дней, дальше удаляет. Постоянный архив — только " +
-                "здесь, в памяти телефона.",
-            color = Efir.Warn, fontSize = 11.sp, lineHeight = 15.sp,
+            "Переписка этих каналов цела — скрыт только сам канал в списке.",
+            color = Efir.FgMute, fontSize = 11.sp,
         )
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(onClick = onShowAll) { Text("Вернуть все (${hidden.size})") }
     }
 }
 

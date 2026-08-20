@@ -2,6 +2,7 @@
 #include "config.h"
 #include "storage.h"
 #include "radio_task.h"
+#include "scanner.h"
 #include "radio_hal.h"
 #include "ui_oled.h"
 #include <NimBLEDevice.h>
@@ -11,6 +12,11 @@
 static NimBLEServer         *srv = nullptr;
 static NimBLECharacteristic *chTx = nullptr, *chRx = nullptr, *chSt = nullptr;
 static volatile bool         connected = false;
+/**
+ * Согласованный размер пакета BLE. До согласования телефон обязан принимать
+ * только 23 байта, поэтому это и есть безопасное начальное значение.
+ */
+static volatile uint16_t     mtu = 23;
 
 // Сборщик входящего фрейма: [uint16 len][uint8 kind][данные].
 // Нужен потому, что на старых телефонах MTU остаётся 23 байта и запись приходит кусками.
@@ -35,16 +41,47 @@ static void replyFrame(uint8_t kind, const uint8_t *data, size_t len) {
 }
 
 // ---------------------------------------------------------------- отправка
+/**
+ * Отправка кадра телефону.
+ *
+ * Здесь было две ошибки, и обе стоили дорого.
+ *
+ * Первая: буфер на стеке имел размер кадра эфира (226 байт), а длина бралась
+ * от вызывающего без проверки. Статус платы вырос до 209 байт плюс имя узла —
+ * и модуль с именем подлиннее затирал стек на каждой посылке. Проявлялось это
+ * как случайные перезагрузки при подключённом телефоне. По USB того же не было
+ * никогда: там в usbSendFrame стоит проверка длины.
+ *
+ * Вторая: кадр отправлялся одной посылкой независимо от согласованного MTU.
+ * Всё, что не влезало, обрезалось стеком, приложение ждало недостающие байты
+ * и переставало разбирать поток — «данных нет».
+ *
+ * Теперь буфер с запасом, длина проверяется, а кадр уходит порциями по MTU.
+ * Приложение собирает их обратно само: BleFramer для того и написан.
+ */
 static void bleSendFrame(uint8_t kind, const uint8_t *data, size_t len) {
     if (!connected || !chTx) return;
-    uint8_t out[EFIR_FRAME_MAX + 8];
-    uint16_t total = (uint16_t)(len + 1);
+
+    static uint8_t out[1024];
+    if (len + 3 > sizeof(out)) {
+        Serial.printf("[BLE] кадр %u Б не отправлен: не влезает в буфер\n", (unsigned)len);
+        return;
+    }
+    const uint16_t total = (uint16_t)(len + 1);
     out[0] = (uint8_t)(total & 0xFF);
     out[1] = (uint8_t)(total >> 8);
     out[2] = kind;
     memcpy(out + 3, data, len);
-    chTx->setValue(out, len + 3);
-    chTx->notify();
+
+    // Три байта отдаёт заголовок протокола ATT.
+    const size_t chunk = (mtu > 3) ? (size_t)(mtu - 3) : 20;
+    size_t sent = 0, whole = len + 3;
+    while (sent < whole && connected) {
+        const size_t n = (whole - sent < chunk) ? (whole - sent) : chunk;
+        chTx->setValue(out + sent, n);
+        chTx->notify();
+        sent += n;
+    }
 }
 
 void blePushPacket(const EfirPacket &p) {
@@ -61,6 +98,11 @@ void blePushPacket(const EfirPacket &p) {
     bleSendFrame(BLE_KIND_JSON, (const uint8_t *)s.c_str(), s.length());
 }
 
+/** Произвольное событие телефону. Нужно там, где ответ не привязан к команде. */
+void bleNotifyJson(const String &json) {
+    bleSendFrame(BLE_KIND_JSON, (const uint8_t *)json.c_str(), json.length());
+}
+
 void efirStatusJson(String &out) {
     EfirSettings &s = settings();
     JsonDocument d;
@@ -69,7 +111,6 @@ void efirStatusJson(String &out) {
     d["fw"]     = String(EFIRNET_FW_MAJOR) + "." + String(EFIRNET_FW_MINOR);
     d["board"]  = BOARD_NAME;
     d["chip"]   = radioHalChipName();
-    d["mode"]   = s.mode;
     d["ch"]     = s.channel;
     d["group"]  = s.active_group;
     d["subs"]   = s.subs;
@@ -79,6 +120,12 @@ void efirStatusJson(String &out) {
     d["tx"]     = radioTxCount();
     d["rx"]     = radioRxCount();
     d["hasPos"] = (s.pos_ts != 0);
+    d["bcn"]    = s.beacon_sec;          // период маяка, 0 — выключен
+    d["scan"]   = scanActive();
+    // Диагностика (причина перезапуска, аварии) сюда НЕ кладётся намеренно.
+    // Это сообщение уходит каждые две секунды, и каждый лишний десяток байт
+    // приближает его к пределу пакета BLE. Диагностика спрашивается отдельно
+    // командой "diag" — она нужна раз в жизни, а не дважды в секунду.
 #if defined(HAS_DISPLAY)
     d["disp"]     = true;
     d["codeSet"]  = true;      // код всегда на экране, задавать нечего
@@ -94,6 +141,23 @@ void bleNotifyStatus() {
     if (!connected || !chSt) return;
     String out;
     efirStatusJson(out);
+
+    // Уведомление длиннее согласованного пакета до телефона целиком не доедет:
+    // стек его обрежет, приложение не разберёт обрезанный JSON и решит, что
+    // модуль молчит. Раньше проверки не было, и статус рос незаметно —
+    // достаточно было длинного имени узла, чтобы связь стала рваться.
+    const size_t limit = (mtu > 3) ? (size_t)(mtu - 3) : 20;
+    if (out.length() > limit) {
+        static uint32_t lastMoan = 0;
+        if (millis() - lastMoan > 10000) {
+            lastMoan = millis();
+            Serial.printf("[BLE] статус %u Б не влезает в пакет %u Б — урезаю\n",
+                          (unsigned)out.length(), (unsigned)limit);
+        }
+        // Лучше отдать усечённое, чем не отдать ничего: приложение хотя бы
+        // увидит, что модуль жив. Разбор всё равно не пройдёт, зато связь цела.
+        out.remove(limit);
+    }
     chSt->setValue(out);
     chSt->notify();
 }
@@ -119,7 +183,6 @@ static void handleJson(const uint8_t *data, size_t len) {
     } else if (!strcmp(cmd, "cfg")) {
         if (d["name"].is<const char *>()) strlcpy(s.name, d["name"], sizeof(s.name));
         if (d["ch"].is<int>())            s.channel = (uint8_t)d["ch"];
-        if (d["mode"].is<int>())          s.mode = (uint8_t)d["mode"];
         if (d["group"].is<uint32_t>())    s.active_group = d["group"];
         storageSaveSettings();
 
@@ -204,14 +267,67 @@ static void handleJson(const uint8_t *data, size_t len) {
         radioSendGeo((uint8_t)(d["ch"] | s.channel), (uint32_t)(d["dst"] | EFIR_BROADCAST),
                      d["text"] | "");
 
-    } else if (!strcmp(cmd, "wifi")) {
-        strlcpy(s.wifi_ssid, d["ssid"] | "", sizeof(s.wifi_ssid));
-        strlcpy(s.wifi_pass, d["pass"] | "", sizeof(s.wifi_pass));
-        if (d["server"].is<const char *>()) strlcpy(s.server, d["server"], sizeof(s.server));
-        storageSaveSettings();
-
     } else if (!strcmp(cmd, "clearalarm")) {
         uiClearAlarm();
+
+    } else if (!strcmp(cmd, "beacon")) {
+        // Период маяка. Ноль выключает объявления совсем; остальное зажимаем
+        // в границы: слишком частый маяк забивает общий эфир, слишком редкий
+        // выводит узел из таблиц соседей, и он пропадает с карты живым.
+        int sec = d["sec"] | (int)settings().beacon_sec;
+        if (sec != BEACON_OFF) {
+            if (sec < BEACON_MIN_SEC) sec = BEACON_MIN_SEC;
+            if (sec > BEACON_MAX_SEC) sec = BEACON_MAX_SEC;
+        }
+        settings().beacon_sec = (uint16_t)sec;
+        storageSaveSettings();
+        Serial.printf("[CMD] период маяка %d с\n", sec);
+
+    } else if (!strcmp(cmd, "reboot")) {
+        // Перезагрузка без потери настроек — не путать с "reset", который
+        // стирает NVS. Отвечаем ДО перезапуска: после него отвечать будет некому.
+        replyFrame(BLE_KIND_JSON, (const uint8_t *)"{\"ev\":\"reboot\"}", 16);
+        Serial.println("[CMD] перезагрузка по команде из приложения");
+        delay(200);                     // успеть выпустить кадр в эфир BLE
+        ESP.restart();
+
+    } else if (!strcmp(cmd, "scan")) {
+        // Сканер эфира. Пока он идёт, узел не слышит свою сеть — приложение
+        // обязано сказать об этом человеку, здесь мы просто выполняем.
+        const char *m = d["mode"] | "off";
+        if (!strcmp(m, "rssi"))      scanStart(SCAN_RSSI);
+        else if (!strcmp(m, "nets")) scanStart(SCAN_NETS);
+        else                         scanStop();
+
+    } else if (!strcmp(cmd, "diag")) {
+        JsonDocument r;
+        r["ev"]     = "diag";
+        r["rst"]    = efirResetReason();
+        r["crash"]  = storageLastCrash();
+        r["crashn"] = storageCrashCount();
+        r["heap"]   = (uint32_t)ESP.getFreeHeap();
+        r["uptime"] = (uint32_t)(millis() / 1000);
+        String out; serializeJson(r, out);
+        replyFrame(BLE_KIND_JSON, (const uint8_t *)out.c_str(), out.length());
+
+    } else if (!strcmp(cmd, "nodes")) {
+        // Список услышанных узлов с подробностями. Счётчик соседей в статусе
+        // отвечает «сколько», а человеку нужно «кто и насколько хорошо слышно».
+        EfirNeighborInfo list[NEIGHBOR_MAX];
+        const uint8_t n = radioNeighborList(list, NEIGHBOR_MAX);
+        JsonDocument r;
+        r["ev"] = "nodes";
+        JsonArray arr = r["list"].to<JsonArray>();
+        for (uint8_t i = 0; i < n; i++) {
+            JsonObject o = arr.add<JsonObject>();
+            o["id"]   = list[i].id;
+            o["rssi"] = list[i].rssi;
+            o["snr"]  = list[i].snr;
+            o["hops"] = list[i].hops;
+            o["age"]  = list[i].age_sec;
+        }
+        String out; serializeJson(r, out);
+        replyFrame(BLE_KIND_JSON, (const uint8_t *)out.c_str(), out.length());
 
     } else if (!strcmp(cmd, "reset")) {
         storageFactoryReset();
@@ -232,6 +348,25 @@ void efirLinkHandleFrame(uint8_t kind, const uint8_t *data, size_t len, EfirLink
     linkReply = nullptr;
 }
 
+// Очередь кадров от телефона. Одного места хватает: команды приходят по нажатию
+// человека, а не потоком, и главный цикл разбирает их быстрее, чем они поступают.
+// Если всё же пришло раньше, чем разобрали предыдущее, — теряем новое и говорим
+// об этом в журнал, но не портим память.
+static uint8_t  qBuf[EFIR_FRAME_MAX + 8];
+static volatile uint16_t qLen = 0;
+static volatile bool     qBusy = false;
+
+static void queueFrame(const uint8_t *data, uint16_t len) {
+    if (qLen || len > sizeof(qBuf)) {
+        Serial.println("[BLE] очередь занята — команда потеряна");
+        return;
+    }
+    qBusy = true;
+    memcpy(qBuf, data, len);
+    qLen = len;
+    qBusy = false;
+}
+
 static void handleFrame(uint8_t kind, const uint8_t *data, size_t len) {
     linkReply = bleSendFrame;
     if (kind == BLE_KIND_PACKET) {
@@ -243,6 +378,20 @@ static void handleFrame(uint8_t kind, const uint8_t *data, size_t len) {
     } else if (kind == BLE_KIND_JSON) {
         handleJson(data, len);
     }
+}
+
+/**
+ * Разбор отложенной команды. Вызывается из главной задачи — и только оттуда.
+ *
+ * Всё, что делает обработка команды (ответ уведомлением, перестройка радио,
+ * запись в NVS), должно происходить в обычной задаче, а не в колбэке стека
+ * Bluetooth. Стек к такому не готов, и плата перезагружается.
+ */
+void bleTick() {
+    if (!qLen || qBusy) return;
+    const uint16_t n = qLen;
+    handleFrame(qBuf[0], qBuf + 1, n - 1);
+    qLen = 0;
 }
 
 class RxCallbacks : public NimBLECharacteristicCallbacks {
@@ -264,7 +413,17 @@ class RxCallbacks : public NimBLECharacteristicCallbacks {
             p += take; n -= take;
 
             if (rxHave == rxNeed) {
-                handleFrame(rxBuf[0], rxBuf + 1, rxNeed - 1);
+                // Раньше команда разбиралась прямо здесь. Здесь — это внутри
+                // обработчика записи NimBLE, то есть в задаче стека Bluetooth.
+                // Оттуда мы и отвечали уведомлениями, и трогали радио, и писали
+                // NVS. Измерено на живых платах: те же команды, пришедшие
+                // по USB (то есть исполненные в главной задаче), проходят
+                // шестнадцать циклов подряд без единого сбоя, а пришедшие
+                // по Bluetooth роняют модуль. Разница только в задаче.
+                //
+                // Поэтому здесь мы лишь откладываем кадр, а разбирает его
+                // главная задача в bleTick().
+                queueFrame(rxBuf, rxNeed);
                 rxNeed = rxHave = 0;
             }
         }
@@ -275,8 +434,14 @@ class SrvCallbacks : public NimBLEServerCallbacks {
     void onConnect(NimBLEServer *s) override {
         Serial.println("[BLE] телефон подключается, ожидаю код");
     }
+    void onMTUChange(uint16_t newMtu, ble_gap_conn_desc *desc) override {
+        mtu = newMtu;
+        Serial.printf("[BLE] размер пакета согласован: %u\n", (unsigned)newMtu);
+    }
+
     void onDisconnect(NimBLEServer *s) override {
         connected = false;
+        mtu = 23;                                    // следующий телефон согласует заново
         rxNeed = rxHave = 0;
         uiSetPairCode(pairCode, true);               // код снова на экране
         NimBLEDevice::startAdvertising();            // иначе после отключения плата пропадёт из эфира

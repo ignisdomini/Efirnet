@@ -1,6 +1,6 @@
 {
   "name": "efirnet-desktop",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "ЭФИРНЕТ — настольное приложение: модуль по USB, прошивка, каналы, карта",
   "main": "main.js",
   "author": "Апостол А.В.",

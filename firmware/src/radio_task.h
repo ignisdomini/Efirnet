@@ -32,4 +32,14 @@ extern QueueHandle_t qUp;
 uint32_t radioTxCount();
 uint32_t radioRxCount();
 uint8_t  radioNeighbors();
+
+/** Сосед в том виде, в каком его показывает приложение. */
+struct EfirNeighborInfo {
+    uint32_t id;
+    int16_t  rssi;
+    float    snr;
+    uint8_t  hops;
+    uint32_t age_sec;
+};
+uint8_t  radioNeighborList(EfirNeighborInfo *out, uint8_t max);
 bool     radioSeen(uint32_t src, uint16_t msg_id, bool remember);  // общий дедуп для эфира и сети

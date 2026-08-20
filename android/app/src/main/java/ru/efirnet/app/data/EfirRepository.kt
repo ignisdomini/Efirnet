@@ -20,8 +20,6 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import ru.efirnet.app.ble.EfirBleManager
 import ru.efirnet.app.ble.ModuleStatus
-import ru.efirnet.app.net.OnlineClient
-import ru.efirnet.app.net.OnlineMessage
 import ru.efirnet.app.proto.*
 import ru.efirnet.app.proto.DmCrypto
 import kotlin.random.Random
@@ -53,17 +51,6 @@ class EfirRepository(private val context: Context) {
     @Volatile var openThread: Pair<Int, Int> = 2 to 0
     @Volatile var appVisible: Boolean = false
 
-    // ------------------------------------------------------------------ онлайн
-    val online = OnlineClient(store.serverUrl)
-
-    /** Онлайн-контур работает или нет: включён пользователем и сервер отвечает. */
-    private val _onlineUp = MutableStateFlow(false)
-    val onlineUp = _onlineUp.asStateFlow()
-
-    private var pollJob: Job? = null
-    private val onlineCursor = HashMap<Int, Long>()
-    private var watchedChannel = 2
-
     /** Последний счётчик каждого отправителя в криптосети — защита от повтора. */
     private val lastCounters = HashMap<Int, Int>()
 
@@ -73,7 +60,6 @@ class EfirRepository(private val context: Context) {
         // не мешает, но висит в списках и путает.
         scope.launch { runCatching { nodes.forget(0) } }
 
-        if (store.onlineEnabled) startPolling(watchedChannel)
         scope.launch { ble.packets.collect { onPacket(it) } }
         scope.launch { ble.status.collect { status.value = it } }
         scope.launch {
@@ -119,99 +105,6 @@ class EfirRepository(private val context: Context) {
     }
 
     fun hasSavedDevice(): Boolean = store.lastDeviceAddress != null
-
-    // ------------------------------------------------------------------ онлайн-режим
-    /**
-     * Приложение работает и без модуля: сообщения открытых каналов идут через сервер.
-     * Шифрованные каналы, приватные группы и криптосети онлайн недоступны — ключей
-     * у сервера нет и не будет, поэтому расшифровать он ничего не может.
-     */
-    fun setOnline(enabled: Boolean, serverUrl: String? = null) {
-        serverUrl?.let { store.serverUrl = it; online.baseUrl = store.serverUrl }
-        store.onlineEnabled = enabled
-        if (enabled) startPolling(watchedChannel) else stopPolling()
-    }
-
-    fun watchChannel(channel: Int) {
-        watchedChannel = channel
-        if (store.onlineEnabled) startPolling(channel)
-    }
-
-    private fun stopPolling() {
-        pollJob?.cancel()
-        pollJob = null
-        _onlineUp.value = false
-    }
-
-    private fun startPolling(channel: Int) {
-        pollJob?.cancel()
-        // Через интернет ходят только каналы с флагом online — тревога и поиск.
-        // Остальные шлюз наружу не выносит, и опрашивать сервер по ним бессмысленно.
-        val def = Channels.byNumber(channel)
-        if (channel == Proto.CH_GROUP || def == null || def.encrypted || !def.online) {
-            _onlineUp.value = false
-            return
-        }
-        pollJob = scope.launch {
-            while (isActive) {
-                val since = onlineCursor[channel] ?: 0L
-                val res = online.poll(channel, since, wait = true)
-                if (res == null) {
-                    _onlineUp.value = false
-                    delay(10_000)                 // сервер недоступен — не долбим его в цикле
-                    continue
-                }
-                _onlineUp.value = true
-                onlineCursor[channel] = res.last
-                res.messages.forEach { m -> storeOnline(channel, m) }
-                delay(300)
-            }
-        }
-    }
-
-    private suspend fun storeOnline(channel: Int, m: OnlineMessage) {
-        // Один и тот же пакет мог прийти и из эфира, и через сервер.
-        // Уникальный индекс (src, msgId) отсекает дубль на уровне базы.
-        messages.insert(
-            MessageEntity(
-                channel = channel,
-                groupId = 0,
-                src = m.src,
-                dst = Proto.BROADCAST,
-                type = m.type,
-                // У серверных сообщений своего msgId нет — берём идентификатор строки,
-                // урезанный до 16 бит: этого хватает, чтобы дедупликация работала.
-                msgId = (m.id % 0xFFFF).toInt(),
-                hops = m.hops,
-                text = m.text,
-                encrypted = m.encrypted,
-                readable = !m.encrypted,
-                lat = m.lat, lon = m.lon,
-                mine = m.src == store.webId && store.webId != 0,
-                delivery = Delivery.ONLINE,
-                ts = m.ts,
-            )
-        )
-        if (m.name.isNotEmpty() && m.src != 0) {
-            nodes.insertIfAbsent(NodeEntity(id = m.src, name = m.name))
-        }
-    }
-
-    /** Отправка через сервер, когда модуль не подключён. */
-    private suspend fun sendOnline(channel: Int, text: String): Result<Unit> {
-        val r = online.send(channel, text, store.nickname.ifEmpty { "Гость" }, store.webId)
-        return r.mapCatching { who ->
-            if (store.webId == 0) store.webId = who
-            messages.insert(
-                MessageEntity(
-                    channel = channel, groupId = 0, src = who, dst = Proto.BROADCAST,
-                    type = Proto.T_TEXT, msgId = kotlin.random.Random.nextInt(1, 0xFFFF),
-                    text = text, mine = true, delivery = Delivery.ONLINE,
-                )
-            )
-            Unit
-        }
-    }
 
     // ------------------------------------------------------------------ приём
     private suspend fun onPacket(p: EfirPacket) {
@@ -401,27 +294,33 @@ class EfirRepository(private val context: Context) {
 
     // ------------------------------------------------------------------ отправка
     /**
-     * Маршрут выбирается сам: есть модуль — уходит в эфир, нет модуля, но включён
-     * онлайн — уходит через сервер. Пользователю про это думать не нужно,
-     * он видит один список сообщений.
+     * Путь один — эфир. Обходного канала через интернет больше нет, и это
+     * не упрощение ради упрощения: пока он существовал, часть переписки шла
+     * через сервер, то есть сеть была автономной не всегда, а «когда придётся».
+     * Теперь связь либо есть в эфире, либо её нет — и человек это видит сразу.
      */
     suspend fun sendText(channel: Int, groupId: Int, text: String): Result<Unit> {
-        if (status.value.connected) {
-            send(Proto.T_TEXT, channel, groupId, text.toByteArray(Charsets.UTF_8), text)
-            return Result.success(Unit)
+        if (!status.value.connected) {
+            return Result.failure(Exception("Модуль не подключён"))
         }
-        if (store.onlineEnabled && groupId == 0) {
-            val def = Channels.byNumber(channel)
-            if (def != null && def.online && !def.encrypted) return sendOnline(channel, text)
-            return Result.failure(
-                Exception("Этот канал работает только в эфире — подключите модуль")
-            )
-        }
-        return Result.failure(Exception("Модуль не подключён, а онлайн-режим выключен"))
+        send(Proto.T_TEXT, channel, groupId, text.toByteArray(Charsets.UTF_8), text)
+        return Result.success(Unit)
     }
 
     suspend fun sendGeo(channel: Int, groupId: Int, comment: String) {
         val geo = _position.value ?: return
+        val body = geo.toBytes() + comment.toByteArray(Charsets.UTF_8)
+        send(Proto.T_GEO, channel, groupId, body, comment, geo)
+    }
+
+    /**
+     * Отправка точки, выбранной на карте. Отличается от sendGeo тем, что это
+     * НЕ своя позиция: точность и возраст фикса здесь бессмысленны, поэтому
+     * помечены как неизвестные — иначе получатель принял бы указанное место
+     * за измеренное приборами.
+     */
+    suspend fun sendPoint(channel: Int, groupId: Int, lat: Double, lon: Double, comment: String = "") {
+        val geo = EfirGeo(lat = lat, lon = lon, accM = null, ageMin = 255)
         val body = geo.toBytes() + comment.toByteArray(Charsets.UTF_8)
         send(Proto.T_GEO, channel, groupId, body, comment, geo)
     }
@@ -531,6 +430,28 @@ class EfirRepository(private val context: Context) {
 
     /** Модуль выполняет команду как есть; предел и предупреждение — в интерфейсе приложения. */
     fun setTxPower(dbm: Int) = ble.sendCommand(JSONObject().put("cmd", "pwr").put("dbm", dbm))
+
+    /**
+     * Подписка на канал. Без неё модуль не копит сообщения канала и не отдаёт
+     * их телефону — от ЧС отписаться нельзя, это проверяет прошивка.
+     */
+    fun subscribe(channel: Int, on: Boolean) =
+        ble.sendCommand(JSONObject().put("cmd", "sub").put("ch", channel).put("on", on))
+
+    /** Период маяка в секундах, 0 — не объявлять о себе. Границы проверяет прошивка. */
+    fun setBeacon(sec: Int) = ble.sendCommand(JSONObject().put("cmd", "beacon").put("sec", sec))
+
+    /**
+     * Перезагрузка модуля. Не путать с заводским сбросом: настройки, ключи
+     * и подписки остаются на месте.
+     */
+    fun rebootModule() = ble.sendCommand(JSONObject().put("cmd", "reboot"))
+
+    /** Запросить подробный список услышанных узлов. Ответ придёт событием "nodes". */
+    fun requestNodeList() = ble.sendCommand(JSONObject().put("cmd", "nodes"))
+
+    /** Сканер эфира: "rssi" — занятость участка, "nets" — чужие сети, "off" — стоп. */
+    fun setScan(mode: String) = ble.sendCommand(JSONObject().put("cmd", "scan").put("mode", mode))
 
     /** Постоянный код подключения для модуля без экрана. */
     fun setPairCode(code: Int) =

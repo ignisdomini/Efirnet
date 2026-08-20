@@ -9,23 +9,17 @@ data class ChannelDef(
     val noRelay: Boolean = false,
     val locked: Boolean = false,
     val hidden: Boolean = false,
-    /**
-     * Канал ходит через интернет. Таких всего два — тревога и координация поиска.
-     * Остальные живут только в эфире: шлюзы их наружу не выносят, сервер их не видит,
-     * и читать их можно только рядом с модулем.
-     */
-    val online: Boolean = false,
 )
 
 object Channels {
     val ALL = listOf(
-        ChannelDef(1, "🆘", "ЧС и тревога", locked = true, online = true),
+        ChannelDef(1, "🆘", "ЧС и тревога", locked = true),
         ChannelDef(2, "💬", "Общий"),
         ChannelDef(3, "📍", "Рядом", noRelay = true),
         ChannelDef(4, "🥾", "Туризм и походы"),
         ChannelDef(5, "🎣", "Охота и рыбалка"),
         ChannelDef(6, "🌦", "Погода"),
-        ChannelDef(7, "🔦", "Поиск и спасение", online = true),
+        ChannelDef(7, "🔦", "Поиск и спасение"),
         ChannelDef(8, "⛑", "Медицина"),
         ChannelDef(9, "🚗", "Дороги и транспорт"),
         ChannelDef(10, "📻", "Радиолюбители"),

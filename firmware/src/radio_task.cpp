@@ -1,5 +1,6 @@
 #include "radio_task.h"
 #include "radio_hal.h"
+#include "scanner.h"
 #include "config.h"
 #include "channels.h"
 #include "storage.h"
@@ -22,7 +23,13 @@ struct DedupEntry { uint32_t src; uint16_t id; uint32_t ts; };
 static DedupEntry dedup[DEDUP_SIZE];
 static uint8_t    dedupPos = 0;
 
-struct Neighbor { uint32_t id; uint32_t ts; };
+struct Neighbor {
+    uint32_t id;
+    uint32_t ts;
+    int16_t  rssi;
+    float    snr;
+    uint8_t  hops;      // 0 — слышим напрямую
+};
 static Neighbor neighbors[NEIGHBOR_MAX];
 
 uint32_t radioTxCount() { return txCount; }
@@ -49,14 +56,41 @@ bool radioSeen(uint32_t src, uint16_t msg_id, bool remember) {
     return false;
 }
 
-static void noteNeighbor(uint32_t id) {
+static void noteNeighbor(uint32_t id, int16_t rssi, float snr, uint8_t hops) {
     const uint32_t now = millis();
     int free_slot = -1;
     for (uint8_t i = 0; i < NEIGHBOR_MAX; i++) {
-        if (neighbors[i].id == id) { neighbors[i].ts = now; return; }
+        if (neighbors[i].id == id) {
+            neighbors[i].ts = now;
+            neighbors[i].rssi = rssi;
+            neighbors[i].snr = snr;
+            neighbors[i].hops = hops;
+            return;
+        }
         if (neighbors[i].id == 0 && free_slot < 0) free_slot = i;
     }
-    if (free_slot >= 0) neighbors[free_slot] = { id, now };
+    if (free_slot >= 0) neighbors[free_slot] = { id, now, rssi, snr, hops };
+}
+
+/**
+ * Выгрузка таблицы соседей. Приложению нужен не счётчик, а сам список:
+ * кого слышно, как хорошо и через сколько ретрансляций. По этому списку
+ * человек решает, куда идти за связью.
+ */
+uint8_t radioNeighborList(EfirNeighborInfo *out, uint8_t max) {
+    const uint32_t now = millis();
+    uint8_t n = 0;
+    for (uint8_t i = 0; i < NEIGHBOR_MAX && n < max; i++) {
+        if (!neighbors[i].id) continue;
+        if (now - neighbors[i].ts > NEIGHBOR_STALE_MS) { neighbors[i].id = 0; continue; }
+        out[n].id      = neighbors[i].id;
+        out[n].rssi    = neighbors[i].rssi;
+        out[n].snr     = neighbors[i].snr;
+        out[n].hops    = neighbors[i].hops;
+        out[n].age_sec = (now - neighbors[i].ts) / 1000;
+        n++;
+    }
+    return n;
 }
 
 uint8_t radioNeighbors() {
@@ -244,7 +278,7 @@ static void handleIncoming(const uint8_t *frame, size_t n, int16_t rssi, float s
     rxCount++;
 
     if (radioSeen(p.h.src, p.h.msg_id, true)) return;
-    if (p.h.hops == 0) noteNeighbor(p.h.src);   // сосед в прямой слышимости
+    noteNeighbor(p.h.src, rssi, snr, p.h.hops);
 
     const uint8_t flags = EFIR_FLAGS(p.h.ttl_flags);
     const uint8_t ttl   = EFIR_TTL(p.h.ttl_flags);
@@ -292,6 +326,10 @@ bool radioBegin() {
 void radioTask(void *arg) {
     uint8_t frame[EFIR_FRAME_MAX];
     for (;;) {
+        // Сканер перестраивает радио на чужие профили, поэтому пока он идёт,
+        // ни принимать своё, ни передавать нельзя: очередь подождёт.
+        if (scanTick()) { vTaskDelay(pdMS_TO_TICKS(5)); continue; }
+
         // --- приём ---
         if (rxFlag) {
             rxFlag = false;
