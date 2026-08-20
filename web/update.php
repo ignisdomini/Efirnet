@@ -39,6 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ['Страницы',    runTool('sync_pages.php', ['--apply'])],
         ['Частоты',     runTool('sync_frequency.php', ['--apply'])],
         ['Тексты',      runTool('sync_texts.php', ['--apply'])],
+        ['Список плат', runTool('sync_boards.php', ['--apply'])],
         ['Версия статики', runTool('bump_assets.php')],
     ];
     adminLog('site_update', 'update.php');
