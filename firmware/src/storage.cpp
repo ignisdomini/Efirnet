@@ -153,14 +153,36 @@ bool storageGroupDel(uint32_t id) {
 
 // ---------------- криптосеть ----------------
 static EfirNetwork net;
+static void saveNetwork();
 
 EfirNetwork &network() { return net; }
+
+// Счётчик сообщений криптосети живёт в двух видах. В NVS лежит ВЕРХНЯЯ ГРАНИЦА —
+// номер, до которого мы вправе считать, не обращаясь к флешу. Фактический номер
+// живёт только в оперативной памяти и всегда меньше границы.
+//
+// Разница принципиальная, а не бухгалтерская. AES-GCM строит одноразовое число
+// (nonce) из этого счётчика. Повтор nonce с тем же ключом — не «мелкая
+// неаккуратность»: он раскрывает ключевой поток для всех записанных ранее
+// пакетов и подрывает саму проверку подлинности. Если сохранять в NVS уже
+// израсходованный номер, то после пропадания питания плата продолжит с него
+// же — и повторит выданные ранее номера. Резервируя вперёд, мы гарантируем,
+// что записанное во флеш значение НИКОГДА не меньше фактически выданного.
+static uint32_t counterUsed = 0;
 
 static void loadNetwork() {
     memset(&net, 0, sizeof(net));
     if (prefs.isKey("net") && prefs.getBytesLength("net") == sizeof(EfirNetwork)) {
         prefs.getBytes("net", &net, sizeof(EfirNetwork));
     }
+    // Прыжок вперёд при каждом запуске. Он же закрывает переход со старой прошивки,
+    // где во флеш попадал израсходованный номер, а не граница: там до NET_COUNTER_RESERVE
+    // номеров могли остаться выданными, но незаписанными.
+    if (net.enabled) {
+        net.counter += NET_COUNTER_RESERVE;
+        saveNetwork();
+    }
+    counterUsed = net.counter;
 }
 
 static void saveNetwork() { prefs.putBytes("net", &net, sizeof(EfirNetwork)); }
@@ -170,13 +192,26 @@ bool storageNetworkSet(const char *name, const char *passphrase, float freqMhz, 
     Serial.println("[NET] считаю мастер-ключ (PBKDF2, это займёт ~1.5 с)…");
     const uint32_t t0 = millis();
 
+    uint8_t key[32];
+    efirNetworkKey(name, passphrase, key);
+
+    // Счётчик обнуляется только вместе с ключом. Если человек вводит те же имя
+    // и фразу — например, вернулся в свою сеть после выхода в общую, — ключ
+    // выходит прежний, и начинать нумерацию заново нельзя: пара «ключ + номер»
+    // повторилась бы, а это ровно то одноразовое число, которое повторять нельзя.
+    // Сравниваем именно ключ, а не флаг включения: выход в общую сеть его гасит,
+    // но ключ в NVS остаётся, и возврат в ту же сеть — самый вероятный сценарий.
+    const bool sameKey = memcmp(net.key, key, sizeof(key)) == 0;
+    const uint32_t keepCounter = sameKey ? net.counter + NET_COUNTER_RESERVE : 0;
+
     memset(&net, 0, sizeof(net));
     strlcpy(net.name, name, NET_NAME_MAX);
-    efirNetworkKey(name, passphrase, net.key);
+    memcpy(net.key, key, sizeof(key));
     net.syncword  = efirNetworkSyncword(net.key);
     net.freq_mhz  = freqMhz;
     net.power_dbm = powerDbm;
-    net.counter   = 0;
+    net.counter   = keepCounter;
+    counterUsed   = keepCounter;
     net.enabled   = true;
     saveNetwork();
 
@@ -191,11 +226,14 @@ void storageNetworkOff() {
 }
 
 uint32_t storageNextCounter() {
-    net.counter++;
-    // Пишем не каждый раз: NVS живёт ограниченное число циклов записи,
-    // а потеря сотни номеров при выключении питания безопасна — счётчик только растёт.
-    if ((net.counter % 100) == 0) saveNetwork();
-    return net.counter;
+    // Кончилась зарезервированная сотня — резервируем следующую. Во флеш уходит
+    // граница, до которой можно считать, а не текущий номер. Запись выходит одна
+    // на сотню сообщений, как и раньше: NVS живёт ограниченное число циклов.
+    if (counterUsed >= net.counter) {
+        net.counter = counterUsed + NET_COUNTER_RESERVE;
+        saveNetwork();
+    }
+    return ++counterUsed;
 }
 
 void storageFactoryReset() {

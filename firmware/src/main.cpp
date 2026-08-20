@@ -198,6 +198,31 @@ static void handleButton() {
 }
 
 // ------------------------------------------------- разбор принятых пакетов
+// Защита от повтора записанного, приёмная сторона. В криптосети номер сообщения
+// едет открытым текстом — он нужен до расшифровки, — поэтому проверить его можно
+// и нужно: без этого записанный вчера пакет воспроизводится сегодня, тег при этом
+// сходится, и подделка неотличима от настоящего сообщения.
+//
+// Помним последних NET_PEERS_MAX собеседников. Таблица маленькая и вытесняет
+// самого давнего: узел, молчавший дольше всех, — наименее ценная запись.
+static struct { uint32_t src, counter, seen; } netPeers[NET_PEERS_MAX];
+
+static bool netCounterFresh(uint32_t src, uint32_t counter) {
+    uint8_t oldest = 0;
+    for (uint8_t i = 0; i < NET_PEERS_MAX; i++) {
+        if (netPeers[i].src == src) {
+            if (counter <= netPeers[i].counter) return false;   // повтор или отставший
+            netPeers[i].counter = counter;
+            netPeers[i].seen    = millis();
+            return true;
+        }
+        if (netPeers[i].src == 0) { oldest = i; break; }        // свободное место
+        if (netPeers[i].seen < netPeers[oldest].seen) oldest = i;
+    }
+    netPeers[oldest] = { src, counter, millis() };
+    return true;
+}
+
 static void dispatchPacket(EfirPacket &p) {
     const uint8_t type  = efirType(p.h);
     const uint8_t flags = EFIR_FLAGS(p.h.ttl_flags);
@@ -220,16 +245,24 @@ static void dispatchPacket(EfirPacket &p) {
     memcpy(body, p.payload, len);
 
     if (flags & EFIR_FLAG_ENC) {
-        uint8_t key[16];
-        bool have = false;
-        if (p.h.channel == EFIR_CH_GROUP) {
-            EfirGroup *g = storageGroupById(p.h.dst);
-            if (g) { memcpy(key, g->key, 16); have = true; }
+        // Ключ подбирается тем же кодом, что и на отправке: иначе в криптосети
+        // плата пыталась бы расшифровать GCM ключом канала общей сети и молча
+        // не показывала бы на экране ничего.
+        uint8_t dummy = 0;
+        EfirKey key = pickKey(p.h.channel, p.h.dst, &dummy);
+        if (!key.ok) return;                  // чужая группа/канал: ретранслировали и забыли
+
+        if (key.gcm) {
+            uint8_t plain[EFIR_MAX_PAYLOAD];
+            uint32_t counter = 0;
+            const int n = efirOpenGcm(key.bytes, p.h, body, len, plain, &counter);
+            if (n < 0) return;                // тег не сошёлся: подделка или чужой ключ
+            if (!netCounterFresh(p.h.src, counter)) return;   // повтор записанного
+            memcpy(body, plain, (size_t)n);
+            len = (uint8_t)n;
         } else {
-            have = storageChannelKey(p.h.channel, key);
+            efirCrypt(key.bytes, p.h, body, len);
         }
-        if (!have) return;                    // чужая группа/канал: ретранслировали и забыли
-        efirCrypt(key, p.h, body, len);
     }
 
     switch (type) {
