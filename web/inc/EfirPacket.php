@@ -20,20 +20,6 @@ const EFIR_CH_SOS    = 1;
 const EFIR_CH_MAX    = 25;
 const EFIR_CH_GROUP  = 26;
 
-/**
- * Каналы, которым разрешён выход в интернет. Остальные живут только в эфире:
- * шлюз их наружу не выносит, веб-чат их не показывает, приложение через сервер
- * в них не пишет. Через сеть ходит только то, где это действительно нужно —
- * тревога и координация поиска.
- *
- * Канал 0 служебный: через него идут маяки, без них не построить карту узлов.
- */
-const ONLINE_CHANNELS = [EFIR_CH_SYSTEM, EFIR_CH_SOS, 7];
-
-function efirChannelOnline(int $ch): bool {
-    return in_array($ch, ONLINE_CHANNELS, true);
-}
-
 const EFIR_T_BEACON = 0x0, EFIR_T_TEXT = 0x1, EFIR_T_ACK = 0x2, EFIR_T_NODEINFO = 0x3,
       EFIR_T_CHANINFO = 0x4, EFIR_T_ADMIN = 0x5, EFIR_T_OTA_NOTE = 0x6, EFIR_T_PING = 0x7,
       EFIR_T_PONG = 0x8, EFIR_T_GEO = 0x9, EFIR_T_SOS = 0xA, EFIR_T_RAW = 0xF;

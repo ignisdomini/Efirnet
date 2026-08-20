@@ -40,6 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ['Частоты',     runTool('sync_frequency.php', ['--apply'])],
         ['Тексты',      runTool('sync_texts.php', ['--apply'])],
         ['Список плат', runTool('sync_boards.php', ['--apply'])],
+        ['Снятие онлайна', runTool('sync_offline.php', ['--apply'])],
         ['Версия статики', runTool('bump_assets.php')],
     ];
     adminLog('site_update', 'update.php');
@@ -56,6 +57,23 @@ $chat  = array_filter([
     'chat.php'            => is_file(__DIR__ . '/chat.php'),
     'assets/css/chat.css' => is_file(__DIR__ . '/assets/css/chat.css'),
     'assets/js/chat.js'   => is_file(__DIR__ . '/assets/js/chat.js'),
+]);
+
+// Файлы снятого онлайн-контура. Архив обновления умеет только добавлять
+// и перезаписывать, поэтому приёмные точки остаются на сервере живыми
+// и продолжают принимать данные — ровно то, ради отсутствия чего контур
+// и убирали. Это не косметика: пока sync.php на месте, платы старых версий
+// продолжат сливать туда позиции.
+$stale = array_filter([
+    'api/sync.php'       => is_file(__DIR__ . '/api/sync.php'),
+    'api/poll.php'       => is_file(__DIR__ . '/api/poll.php'),
+    'api/send.php'       => is_file(__DIR__ . '/api/send.php'),
+    'api/nodes.php'      => is_file(__DIR__ . '/api/nodes.php'),
+    'map.php'            => is_file(__DIR__ . '/map.php'),
+    'assets/js/map.js'   => is_file(__DIR__ . '/assets/js/map.js'),
+    'admin/devices.php'  => is_file(__DIR__ . '/admin/devices.php'),
+    'admin/traffic.php'  => is_file(__DIR__ . '/admin/traffic.php'),
+    'cron/cleanup.php'   => is_file(__DIR__ . '/cron/cleanup.php'),
 ]);
 
 adminHeader('Обновление сайта');
@@ -91,6 +109,21 @@ adminHeader('Обновление сайта');
     Остались файлы снятого раздела «Эфир» — удалите вручную, архив умеет добавлять
     файлы, но не удалять:<br>
     <code><?= e(implode('</code>, <code>', array_keys($chat))) ?></code>
+  </div>
+<?php endif; ?>
+
+<?php if ($stale): ?>
+  <div class="warn">
+    <b>Остались файлы снятого онлайн-контура — удалите их с сервера.</b><br>
+    Архив обновления добавляет и перезаписывает файлы, но не удаляет. Пока эти
+    приёмные точки лежат на месте, они продолжают работать: платы со старой
+    прошивкой будут сливать туда позиции, и сеть останется видимой снаружи.<br><br>
+    <code><?= e(implode('</code>, <code>', array_keys($stale))) ?></code>
+    <br><br>
+    После удаления файлов запустите из командной строки
+    <code>php tools/sync_drop_online.php --apply</code> — он удалит из базы
+    накопленные позиции узлов, тексты каналов и идентификаторы устройств.
+    Операция необратима, сделайте дамп базы заранее.
   </div>
 <?php endif; ?>
 

@@ -53,8 +53,6 @@ function adminHeader(string $title): void {
         '/admin/menu.php'    => 'Меню',
         '/admin/settings.php'=> 'Настройки',
         '/admin/stats.php'   => 'Статистика',
-        '/admin/devices.php' => 'Устройства',
-        '/admin/traffic.php' => 'Трафик',
         '/admin/channels.php'=> 'Каналы',
         '/admin/firmware.php'=> 'Прошивки',
     ];
