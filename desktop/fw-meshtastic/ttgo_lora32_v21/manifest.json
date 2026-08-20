@@ -1,16 +1,16 @@
 {
-  "network": "meshtastic",
-  "name": "Meshtastic · TTGO LoRa32 V2.1",
-  "version": "2.7.26.54e0d8d",
-  "upstream": "https://github.com/meshtastic/firmware",
-  "release": "v2.7.26.54e0d8d",
-  "license": "GPL-3.0",
-  "variant": "tlora-v2-1-1_6",
-  "note": "Образ factory: загрузчик, разделы и приложение внутри, пишется с нуля.",
-  "parts": [
-    {
-      "path": "firmware.bin",
-      "offset": 0
-    }
-  ]
+    "network":  "meshtastic",
+    "name":  "Meshtastic · TTGO LoRa32 V2.1",
+    "version":  "2.7.26.54e0d8d",
+    "upstream":  "https://github.com/meshtastic/firmware",
+    "release":  "v2.7.26.54e0d8d",
+    "license":  "GPL-3.0",
+    "variant":  "tlora-v2-1-1_6",
+    "note":  "Образ factory: загрузчик, разделы и приложение внутри, пишется с нуля.",
+    "parts":  [
+                  {
+                      "path":  "firmware.bin",
+                      "offset":  0
+                  }
+              ]
 }

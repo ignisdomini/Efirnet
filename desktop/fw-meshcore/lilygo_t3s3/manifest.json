@@ -1,16 +1,16 @@
 {
-  "network": "meshcore",
-  "name": "MeshCore · LilyGO T3-S3",
-  "version": "1.17.1",
-  "upstream": "https://github.com/meshcore-dev/MeshCore",
-  "release": "companion-v1.17.1",
-  "license": "MIT",
-  "variant": "LilyGo_T3S3_sx1262",
-  "note": "Сборка companion по USB: плата разговаривает с программой через кабель.",
-  "parts": [
-    {
-      "path": "firmware.bin",
-      "offset": 0
-    }
-  ]
+    "network":  "meshcore",
+    "name":  "MeshCore · LilyGO T3-S3",
+    "version":  "1.17.1",
+    "upstream":  "https://github.com/meshcore-dev/MeshCore",
+    "release":  "companion-v1.17.1",
+    "license":  "MIT",
+    "variant":  "LilyGo_T3S3_sx1262",
+    "note":  "Сборка companion по USB: плата разговаривает с программой через кабель.",
+    "parts":  [
+                  {
+                      "path":  "firmware.bin",
+                      "offset":  0
+                  }
+              ]
 }

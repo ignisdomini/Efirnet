@@ -1,16 +1,16 @@
 {
-  "network": "meshcore",
-  "name": "MeshCore · TTGO LoRa32 V2.1",
-  "version": "1.17.1",
-  "upstream": "https://github.com/meshcore-dev/MeshCore",
-  "release": "companion-v1.17.1",
-  "license": "MIT",
-  "variant": "LilyGo_TLora_V2_1_1_6",
-  "note": "Сборка companion по USB: плата разговаривает с программой через кабель.",
-  "parts": [
-    {
-      "path": "firmware.bin",
-      "offset": 0
-    }
-  ]
+    "network":  "meshcore",
+    "name":  "MeshCore · TTGO LoRa32 V2.1",
+    "version":  "1.17.1",
+    "upstream":  "https://github.com/meshcore-dev/MeshCore",
+    "release":  "companion-v1.17.1",
+    "license":  "MIT",
+    "variant":  "LilyGo_TLora_V2_1_1_6",
+    "note":  "Сборка companion по USB: плата разговаривает с программой через кабель.",
+    "parts":  [
+                  {
+                      "path":  "firmware.bin",
+                      "offset":  0
+                  }
+              ]
 }
