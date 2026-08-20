@@ -49,47 +49,103 @@
   #define HAS_LED
   #define PIN_LED        35
 
-// ---------------------------------------------------------------- Heltec V4
-// ЗАГОТОВКА, СОБИРАТЬ НЕЛЬЗЯ. Распиновка V4 не подтверждена: в espressif32
-// нет board ID новее heltec_wifi_lora_32_V3, схемы платы у меня тоже нет.
-// Числа ниже скопированы с V3 и являются догадкой, а не данными.
+// ------------------------------------------------- Heltec V4 (ревизия R8, с экраном)
+// Распиновка взята из варианта heltec_v4_r8 проекта Meshtastic — это плата,
+// которую там поддерживают и проверяют на живом железе, а не догадка.
 //
-// Неверный пин не ломает сборку: прошивка соберётся, зальётся и запустится,
-// а радио будет молчать — на модуле чрезвычайной связи это худший из отказов.
-// Поэтому профиль закрыт барьером: чтобы его собрать, нужно сверить каждый
-// пин со схемой платы и добавить -D HELTEC_V4_PINS_CONFIRMED в окружение.
-#elif defined(BOARD_HELTEC_V4)
-  #ifndef HELTEC_V4_PINS_CONFIRMED
-    #error "ЭФИРНЕТ: распиновка Heltec V4 не подтверждена. Сверьте пины со схемой платы (или с variants/*/pins_arduino.h из пакета Heltec) и добавьте -D HELTEC_V4_PINS_CONFIRMED"
-  #endif
-  #define BOARD_NAME     "Heltec V4"
-  #define RADIO_SX1262                // ? чип: SX1262 или что-то новее
-  #define LORA_SCK       9            // ?
-  #define LORA_MISO      11           // ?
-  #define LORA_MOSI      10           // ?
-  #define LORA_NSS       8            // ?
-  #define LORA_RST       12           // ?
-  #define LORA_BUSY      13           // ?
-  #define LORA_DIO1      14           // ?
-  #define RADIO_HAS_TCXO              // ? есть ли TCXO и на каком напряжении
-  #define RADIO_TCXO_V   1.8f         // ?
-  #define RADIO_DIO2_RF_SWITCH        // ? управляет ли DIO2 антенным ключом
-  #define HAS_DISPLAY                 // ? есть ли экран и какой
-  #define DISPLAY_SSD1306             // ?
-  #define OLED_SDA       17           // ?
-  #define OLED_SCL       18           // ?
-  #define OLED_RST       21           // ?
-  #define PIN_VEXT       36           // ?
-  #define VEXT_ON        LOW          // ?
+// Радиочасть совпадает с V3 пин в пин. Отличий три, и все существенные:
+//   1. Vext сидит на 40, а не на 36.
+//   2. Разрешающего пина делителя батареи (ADC_CTRL) у R8 нет — делитель
+//      подключён всегда. У младшей V4 он есть, на 37; это разные платы.
+//   3. Появился усилитель на выходе (KCT8103L): без питания FEM сигнал
+//      до антенны просто не доходит.
+#elif defined(BOARD_HELTEC_V4_R8)
+  #define BOARD_NAME     "Heltec V4 R8"
+  #define RADIO_SX1262
+  #define LORA_SCK       9
+  #define LORA_MISO      11
+  #define LORA_MOSI      10
+  #define LORA_NSS       8
+  #define LORA_RST       12
+  #define LORA_BUSY      13
+  #define LORA_DIO1      14
+  #define RADIO_HAS_TCXO
+  #define RADIO_TCXO_V   1.8f
+  #define RADIO_DIO2_RF_SWITCH
+  #define HAS_DISPLAY
+  #define DISPLAY_SSD1306             // на плате SSD1315, драйвер SSD1306 с ним совместим
+  #define OLED_SDA       17
+  #define OLED_SCL       18
+  #define OLED_RST       21
+  #define PIN_VEXT       40           // питание экрана и тракта антенны, активный уровень НИЗКИЙ
+  #define VEXT_ON        LOW
   #define HAS_BATTERY
-  #define PIN_VBAT_ADC   1            // ?
-  #define PIN_ADC_CTRL   37           // ?
-  #define ADC_CTRL_ENABLE HIGH        // ? полярность проверяется строкой [BATT] замер
-  #define VBAT_DIVIDER   4.9f         // ?
+  #define PIN_VBAT_ADC   1
+  #define VBAT_DIVIDER   5.07f        // 4.9 по номиналу делителя и поправка 1.035 на его же утечку
   #define HAS_BUTTON
-  #define PIN_BUTTON     0            // ?
+  #define PIN_BUTTON     0
   #define HAS_LED
-  #define PIN_LED        35           // ?
+  #define PIN_LED        46
+
+  // ---- выходной усилитель ----
+  // KCT8103L между SX1262 и антенной, ставится только он — определять нечего.
+  #define HAS_LORA_FEM
+  #define FEM_FIXED_KCT8103L
+  #define PIN_FEM_POWER  7            // питание LDO усилителя, включаем HIGH
+  #define PIN_FEM_CSD    2            // разрешение микросхемы, HIGH = включена
+  #define PIN_FEM_CTX    5            // выбор тракта, см. lora_fem.cpp
+
+  // Мощность на выводе чипа занижена НАМЕРЕННО, см. femLegalInputDbm().
+  #define RF_POWER_DBM   0
+
+// ---------------------------------------------- Heltec WiFi LoRa 32 V4
+//
+// Младшая V4: тот же ESP32-S3, но без PSRAM. От R8 отличается почти всей
+// обвязкой, поэтому это отдельный профиль, а не флаг внутри общего:
+//   Vext 36 (у R8 — 40), делитель батареи через ADC_CTRL 37 (у R8 его нет),
+//   светодиод 35 (у R8 — 46, и там этот же номер занят усилителем).
+//
+// Главное: усилитель бывает ДВУХ разных микросхем — GC1109 на ревизии 4.2
+// и KCT8103L на 4.3. Управляются они по-разному и разными выводами, а внешне
+// платы неотличимы, поэтому чип определяется при включении (см. lora_fem.cpp).
+#elif defined(BOARD_HELTEC_V4)
+  #define BOARD_NAME     "Heltec V4"
+  #define RADIO_SX1262
+  #define LORA_SCK       9
+  #define LORA_MISO      11
+  #define LORA_MOSI      10
+  #define LORA_NSS       8
+  #define LORA_RST       12
+  #define LORA_BUSY      13
+  #define LORA_DIO1      14
+  #define RADIO_HAS_TCXO
+  #define RADIO_TCXO_V   1.8f
+  #define RADIO_DIO2_RF_SWITCH
+  #define HAS_DISPLAY
+  #define DISPLAY_SSD1306             // SSD1315, драйвер SSD1306 с ним совместим
+  #define OLED_SDA       17
+  #define OLED_SCL       18
+  #define OLED_RST       21
+  #define PIN_VEXT       36
+  #define VEXT_ON        LOW
+  #define HAS_BATTERY
+  #define PIN_VBAT_ADC   1
+  #define PIN_ADC_CTRL   37
+  #define ADC_CTRL_ENABLE HIGH
+  #define VBAT_DIVIDER   5.12f        // 4.9 по номиналу делителя и поправка 1.045
+  #define HAS_BUTTON
+  #define PIN_BUTTON     0
+  #define HAS_LED
+  #define PIN_LED        35
+
+  // ---- выходной усилитель ----
+  #define HAS_LORA_FEM
+  #define FEM_AUTODETECT              // GC1109 или KCT8103L, решается при включении
+  #define PIN_FEM_POWER  7            // общий LDO обеих микросхем
+  #define PIN_FEM_CSD    2            // разрешение: у GC1109 это CSD, у KCT8103L тоже
+  #define PIN_FEM_CTX    5            // только KCT8103L
+  #define PIN_FEM_CPS    46           // только GC1109
+  #define RF_POWER_DBM   0            // поднимается при старте, см. femLegalInputDbm()
 
 // ------------------------------------------- Heltec Wireless Stick Lite V3
 #elif defined(BOARD_HELTEC_STICK_LITE_V3)

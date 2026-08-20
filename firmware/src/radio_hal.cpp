@@ -3,6 +3,7 @@
 #include "radio_hal.h"
 #include "config.h"
 #include "efirnet_proto.h"
+#include "lora_fem.h"
 
 // --- выбор класса RadioLib под конкретный чип ---
 #if   defined(RADIO_SX1262)
@@ -76,7 +77,15 @@ void radioHalSetIrqCallback(void (*cb)()) {
 }
 
 int16_t radioHalTransmit(const uint8_t *buf, size_t len) {
-    return radio.transmit((uint8_t *)buf, len);
+    // На платах с выходным усилителем тракт передачи и тракт приёма — разные
+    // цепи одной микросхемы, и переключить их обязан процессор. Забыть об этом
+    // означает подать передачу во вход малошумящего усилителя: в эфир ничего
+    // не выйдет, а входному каскаду такое не на пользу. Передача блокирующая,
+    // поэтому вернуть тракт в приём можно сразу же следующей строкой.
+    femTx();
+    const int16_t st = radio.transmit((uint8_t *)buf, len);
+    femRx();
+    return st;
 }
 
 uint32_t radioHalIrqRaw() { return radio.getIrqFlags(); }
@@ -172,6 +181,7 @@ int8_t radioHalMaxPower() {
 }
 
 void radioHalStartReceive() {
+    femRx();
     // Код возврата раньше молча игнорировался: если чип не встал в приём,
     // это выглядело как «эфир пустой», и искать причину было негде.
     const int16_t st = radio.startReceive();

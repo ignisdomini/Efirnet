@@ -13,6 +13,7 @@
 #include "crypto.h"
 #include "radio_task.h"
 #include "radio_hal.h"
+#include "lora_fem.h"
 #include "ble_service.h"
 #include "usb_link.h"
 #include "ui_oled.h"
@@ -122,6 +123,17 @@ static void boardPowerOn() {
     axpWrite(0x12, 0x4D);   // LDO2 (радио) + LDO3 + DCDC1 (экран) + DCDC3 — включить
     axpWrite(0x28, 0xCC);   // LDO2/LDO3 = 3.3 В
     delay(50);
+#endif
+#if defined(PIN_VEXT)
+    // Vext кормит не только экран: на платах с выходным усилителем от него же
+    // питается его LDO. Включаем здесь, до радио и до экрана, иначе на безэкранной
+    // сборке усилитель остался бы обесточенным.
+    pinMode(PIN_VEXT, OUTPUT);
+    digitalWrite(PIN_VEXT, VEXT_ON);
+    delay(10);
+#endif
+#if defined(HAS_LORA_FEM)
+    femBegin();          // усилитель на выходе: питание, опознание, тракт в приём
 #endif
 #if defined(HAS_LED)
     pinMode(PIN_LED, OUTPUT);
@@ -278,6 +290,13 @@ void setup() {
         Serial.println("[FATAL] радиочип не инициализирован — проверьте пины и питание");
         // Работаем дальше: по BLE плата остаётся настраиваемой, и это лучше, чем мёртвый кирпич.
     }
+#if defined(HAS_LORA_FEM)
+    // Мощность зависит от того, какой усилитель нашёлся, а нашёлся он уже после
+    // компиляции. В radioHalInit() стоит безопасный минимум из config.h —
+    // здесь поднимаем до значения, дающего на антенне законные 25 мВт.
+    // Только при живом радио: гонять SPI к неотвечающему чипу смысла нет.
+    else radioHalSetPower(femLegalInputDbm());
+#endif
 
     bleBegin();
     usbLinkBegin();

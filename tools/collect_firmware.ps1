@@ -10,6 +10,8 @@ $bootApp0 = "$env:USERPROFILE\.platformio\packages\framework-arduinoespressif32\
 # Смещение загрузчика зависит от семейства: у ESP32-S3 это 0x0, у обычного ESP32 — 0x1000.
 $boards = @(
   @{ env='heltec_v3';            name='Модуль чрезвычайной связи · Heltec WiFi LoRa 32 V3';     chip='ESP32-S3 + SX1262'; s3=$true;  display='экран SSD1306'; notes='' }
+  @{ env='heltec_v4';             name='Модуль чрезвычайной связи · Heltec WiFi LoRa 32 V4';           chip='ESP32-S3 + SX1262 + усилитель'; s3=$true;  display='экран SSD1315'; notes='мощность выставляется по найденному усилителю, прошивка только через режим загрузчика' }
+  @{ env='heltec_v4_r8';          name='Модуль чрезвычайной связи · Heltec WiFi LoRa 32 V4 (R8)';     chip='ESP32-S3 + SX1262 + усилитель'; s3=$true;  display='экран SSD1315'; notes='мощность занижена под усилитель, прошивка только через режим загрузчика' }
   @{ env='heltec_stick_lite_v3'; name='Модуль чрезвычайной связи · Heltec Stick Lite V3';       chip='ESP32-S3 + SX1262'; s3=$true;  display='без экрана';    notes='' }
   @{ env='heltec_v2';            name='Модуль чрезвычайной связи · Heltec WiFi LoRa 32 V2';     chip='ESP32 + SX1276';    s3=$false; display='экран SSD1306'; notes='' }
   @{ env='lilygo_t3s3';          name='Модуль чрезвычайной связи · LilyGO T3-S3';               chip='ESP32-S3 + SX1262'; s3=$true;  display='экран SSD1306'; notes='' }

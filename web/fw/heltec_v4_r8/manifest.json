@@ -1,0 +1,26 @@
+{
+    "name":  "Модуль чрезвычайной связи · Heltec WiFi LoRa 32 V4 (R8)",
+    "chip":  "ESP32-S3 + SX1262 + усилитель",
+    "version":  "1.1.0",
+    "band":  "868.950 МГц",
+    "display":  "экран SSD1315",
+    "notes":  "мощность занижена под усилитель, прошивка только через режим загрузчика",
+    "parts":  [
+                  {
+                      "path":  "bootloader.bin",
+                      "offset":  0
+                  },
+                  {
+                      "path":  "partitions.bin",
+                      "offset":  32768
+                  },
+                  {
+                      "path":  "boot_app0.bin",
+                      "offset":  57344
+                  },
+                  {
+                      "path":  "firmware.bin",
+                      "offset":  65536
+                  }
+              ]
+}

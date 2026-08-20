@@ -19,7 +19,7 @@
 
 | Каталог | Что это |
 |---|---|
-| `firmware/` | Прошивка узла: C++, PlatformIO, ESP32/ESP32-S3. Одна кодовая база на десять моделей плат. |
+| `firmware/` | Прошивка узла: C++, PlatformIO, ESP32/ESP32-S3. Одна кодовая база на двенадцать моделей плат. |
 | `android/` | Приложение для телефона: Kotlin, Jetpack Compose, связь с модулем по Bluetooth LE. |
 | `desktop/` | Приложение для Windows: Electron, связь с модулем по USB, прошивка платы из окна. |
 | `web/` | Сайт с админкой, веб-установщик, прошивка платы из браузера, онлайн-контур. Чистый PHP 8 + MySQL. |
@@ -53,7 +53,7 @@ cd firmware
 pio run -e heltec_v3          # одна плата
 ```
 
-Поддерживаемые окружения: `heltec_v3`, `heltec_stick_lite_v3`, `heltec_v2`,
+Поддерживаемые окружения: `heltec_v3`, `heltec_v4`, `heltec_v4_r8`, `heltec_stick_lite_v3`, `heltec_v2`,
 `lilygo_t3s3`, `ttgo_lora32_v1`, `ttgo_lora32_v21`, `tbeam_v11`,
 `generic_sx1262`, `generic_sx1276`, `generic_sx1268_433`.
 

@@ -1,0 +1,15 @@
+# EFIRNET partition table for boards with 16 MB flash (Heltec V4 R8).
+# Same two-slot OTA idea as the 8 MB table, only the slots are 4 MB each:
+# there is room to spare, and a bigger slot means a future build with a
+# heavier UI still fits without changing the layout on already flashed nodes.
+#
+# ASCII ONLY. PlatformIO reads this file with the system locale codec
+# (cp1252 on Windows), so any Cyrillic here breaks the build at checkprogsize.
+#
+# Name,     Type, SubType,  Offset,   Size
+nvs,        data, nvs,      0x9000,   0x5000
+otadata,    data, ota,      0xe000,   0x2000
+app0,       app,  ota_0,    0x10000,  0x400000
+app1,       app,  ota_1,    0x410000, 0x400000
+spiffs,     data, spiffs,   0x810000, 0x7E0000
+coredump,   data, coredump, 0xFF0000, 0x10000

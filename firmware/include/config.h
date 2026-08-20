@@ -15,7 +15,11 @@
   #define RF_FREQ_MHZ     868.95f    // 868.7–869.2 МГц, SRD, 25 мВт, скважность 10%
   #define RF_FREQ_MIN_MHZ 868.7f
   #define RF_FREQ_MAX_MHZ 869.2f
-  #define RF_POWER_DBM    14         // 25 мВт = 14 дБм
+  // Мощность может быть переопределена профилем платы: у моделей с выходным
+  // усилителем 14 дБм на выводе чипа означают куда больше на антенне.
+  #ifndef RF_POWER_DBM
+    #define RF_POWER_DBM  14         // 25 мВт = 14 дБм
+  #endif
   #define RF_DUTY_PERCENT 10
 #elif defined(RF_BAND_EU868)
   #define RF_FREQ_MHZ     869.525f   // ЕС: 869.4–869.65 МГц, 500 мВт, скважность 10%
