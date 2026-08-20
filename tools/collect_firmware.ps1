@@ -15,6 +15,7 @@ $boards = @(
   @{ env='heltec_stick_lite_v3'; name='Модуль чрезвычайной связи · Heltec Stick Lite V3';       chip='ESP32-S3 + SX1262'; s3=$true;  display='без экрана';    notes='' }
   @{ env='heltec_v2';            name='Модуль чрезвычайной связи · Heltec WiFi LoRa 32 V2';     chip='ESP32 + SX1276';    s3=$false; display='экран SSD1306'; notes='' }
   @{ env='lilygo_t3s3';          name='Модуль чрезвычайной связи · LilyGO T3-S3';               chip='ESP32-S3 + SX1262'; s3=$true;  display='экран SSD1306'; notes='' }
+  @{ env='tdeck_plus';           name='Модуль чрезвычайной связи · LilyGO T-Deck Plus';          chip='ESP32-S3 + SX1262 + PSRAM'; s3=$true; display='цветной ST7789 320×240'; notes='клавиатура/трекбол; прошивка только через режим загрузчика' }
   @{ env='ttgo_lora32_v1';       name='Модуль чрезвычайной связи · TTGO LoRa32 V1';             chip='ESP32 + SX1276';    s3=$false; display='экран SSD1306'; notes='без измерения батареи' }
   @{ env='ttgo_lora32_v21';      name='Модуль чрезвычайной связи · TTGO LoRa32 V2.1';           chip='ESP32 + SX1276';    s3=$false; display='экран SSD1306'; notes='' }
   @{ env='tbeam_v11';            name='Модуль чрезвычайной связи · LilyGO T-Beam v1.1';         chip='ESP32 + SX1276';    s3=$false; display='экран SSD1306'; notes='питание через AXP192' }

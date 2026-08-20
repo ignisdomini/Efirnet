@@ -314,6 +314,49 @@
   #define HAS_BUTTON
   #define PIN_BUTTON     0
 
+// ---------------------------------------------------------- LilyGO T-Deck Plus
+// ESP32-S3 + SX1262 + цветной ST7789 240×320. Плата с интегрированной клавиатурой.
+// Радиочасть полностью совпадает с T-Deck и другими своими платами LilyGO.
+//
+// ВАЖНО про SPI. У T-Deck LoRa и дисплей висят на ОДНОЙ физической шине
+// (SCK 40, MOSI 41, MISO 38) с разными CS (радио 9, экран 12) и на ОДНОМ хосте
+// (Arduino SPI / FSPI). LovyanGFX настраиваем с bus_shared + use_lock, чтобы
+// делить шину с RadioLib через мьютекс драйвера ESP-IDF — ровно как делают
+// Meshtastic и официальные примеры LilyGO. Разводить по разным физическим хостам
+// нельзя: два выхода GPIO-матрицы на одну ножку конфликтуют.
+#elif defined(BOARD_TDECK_PLUS)
+  #define BOARD_NAME     "T-Deck Plus"
+  #define RADIO_SX1262
+  #define LORA_SCK       40
+  #define LORA_MISO      38
+  #define LORA_MOSI      41
+  #define LORA_NSS       9
+  #define LORA_RST       17
+  #define LORA_BUSY      13
+  #define LORA_DIO1      45
+  #define RADIO_HAS_TCXO
+  #define RADIO_TCXO_V   1.8f
+  #define RADIO_DIO2_RF_SWITCH
+  // Питание всей периферии (радио, экран, клавиатура) замыкается пином 10.
+  #define PIN_BOARD_POWER 10
+  #define HAS_DISPLAY
+  #define DISPLAY_ST7789
+  #define TFT_CS          12
+  #define TFT_DC          11
+  #define TFT_BL          42
+  #define HAS_BATTERY
+  #define PIN_VBAT_ADC    4
+  // Делитель 100k/100k → 2.0, поправка на просадку ~1.05 (как у Meshtastic).
+  #define VBAT_DIVIDER    2.11f
+  // Кнопка — трекбол T-Deck (GPIO 0, активна LOW, подтяжка). Отдельной кнопки
+  // PRG нет, поэтому вся логика управления (канал/экран, удержание = SOS)
+  // завязана на нажатие трекбола. GPIO 0 заодно является boot/strapping-пином,
+  // но при работающей плате он спокойно читается как обычный вход.
+  #define HAS_BUTTON
+  #define PIN_BUTTON     0
+  #define HAS_LED
+  #define PIN_LED         2          // мотор вибрации используют как LED-индикатор
+
 // ------------------- Обобщённая ESP32-S3 + SX1262/SX1268/LLCC68 (E22, Ra-01)
 #elif defined(BOARD_GENERIC_SX126X)
   #ifndef BOARD_NAME
