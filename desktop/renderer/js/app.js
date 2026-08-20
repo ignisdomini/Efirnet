@@ -4,6 +4,7 @@ import { ModuleLink } from './link.js';
 import { CHANNELS, channelByNumber } from './channels.js';
 import { initMap, setNodes, setMe } from './map.js';
 import { initFlash } from './flash.js';
+import { foreign, askNetwork, renderForeignSettings, NETWORKS } from './foreign.js';
 
 const $ = (id) => document.getElementById(id);
 const link = new ModuleLink();
@@ -16,6 +17,9 @@ const state = {
   keys: JSON.parse(localStorage.getItem('efir.keys') || '{}'),
   me: null,               // своя позиция, если браузер её отдал
   msgSeq: Math.floor(Math.random() * 60000),
+  // Беседа, выбранная в чужой сети. Номерами каналов её не выразить: у
+  // Meshtastic и MeshCore рядом с каналами стоят узлы, а у узла номера нет.
+  fchat: null,
 };
 
 const dec = new TextDecoder();
@@ -45,6 +49,7 @@ function lastLineOf(c) {
 }
 
 function renderChannels() {
+  if (foreign.active()) { renderForeignChats(); return; }
   const box = $('chans');
   box.innerHTML = '';
   for (const c of CHANNELS) {
@@ -67,7 +72,55 @@ function renderChannels() {
   }
 }
 
+/**
+ * Беседы чужой сети. Каналы и узлы в одном списке — так их показывают и родные
+ * приложения этих сетей, и разделять привычное человеку незачем.
+ */
+function renderForeignChats() {
+  const box = $('chans');
+  const chats = foreign.chats();
+  const info = foreign.info();
+  box.innerHTML = '';
+
+  if (!chats.length) {
+    box.innerHTML = '<div class="hint" style="padding:14px">'
+      + (info && /читаю/.test(info.sub)
+        ? 'Читаю каналы и узлы с устройства…'
+        : 'Устройство не назвало ни одного канала. Проверьте, настроено ли оно в родном приложении сети.')
+      + '</div>';
+    return;
+  }
+  if (!state.fchat || !chats.some((c) => c.id === state.fchat)) state.fchat = chats[0].id;
+
+  for (const c of chats) {
+    const unread = state.unread.get(c.id) || 0;
+    const el = document.createElement('div');
+    el.className = 'chan' + (c.id === state.fchat ? ' is-cur' : '') + (unread ? ' has-new' : '');
+    const last = foreign.messagesFor(c.id).slice(-1)[0];
+    const sub = last ? escapeHtml((last.mine ? 'вы: ' : '') + last.text).slice(0, 90) : escapeHtml(c.note);
+    el.innerHTML = '<div class="chan__i">' + c.icon + '</div>'
+      + '<div class="chan__b"><div class="chan__t">' + escapeHtml(c.title) + '</div>'
+      + '<div class="chan__d">' + sub + '</div></div>'
+      + (unread
+        ? '<span class="chan__unread">' + (unread > 99 ? '99+' : unread) + '</span>'
+        : '<span class="chan__n">' + escapeHtml(c.tag || '') + '</span>');
+    el.onclick = () => selectForeignChat(c.id);
+    box.appendChild(el);
+  }
+}
+
+function selectForeignChat(id) {
+  state.fchat = id;
+  state.unread.set(id, 0);
+  const c = foreign.chats().find((x) => x.id === id);
+  $('chatTitle').textContent = c ? c.title : '';
+  $('chatSub').textContent = c ? c.note : '';
+  renderChannels();
+  renderMessages();
+}
+
 function selectChannel(n) {
+  if (foreign.active()) return;      // в чужой сети беседы выбираются иначе
   state.channel = n;
   state.unread.set(n, 0);
   const c = channelByNumber(n);
@@ -101,6 +154,7 @@ function pushMessage(ch, m) {
 }
 
 function renderMessages() {
+  if (foreign.active()) { renderForeignMessages(); return; }
   const box = $('msgs');
   const list = state.msgs.get(state.channel) || [];
   box.innerHTML = '';
@@ -160,6 +214,60 @@ function renderMessages() {
   box.scrollTop = box.scrollHeight;
 }
 
+/**
+ * Сообщения чужой сети. Пузыри те же, что и у своей: человеку важно содержание
+ * и от кого оно, а не чьим протоколом доставлено.
+ */
+function renderForeignMessages() {
+  const box = $('msgs');
+  const list = state.fchat ? foreign.messagesFor(state.fchat) : [];
+  box.innerHTML = '';
+
+  if (!list.length) {
+    const net = NETWORKS[foreign.network()];
+    box.innerHTML = '<div class="empty">Пока тихо.<br>Это сеть ' + (net ? net.title : '')
+      + ': сообщения шифрует и расшифровывает само устройство, своими ключами. '
+      + 'Напишите — уйдёт тем же путём, что и из родного приложения сети.</div>';
+    return;
+  }
+
+  // У каждой сети отправитель называется по-своему: у Meshtastic это номер
+  // узла, у MeshCore — начало ключа или подпись в тексте. Спрашиваем сеть.
+  const who = (m) => {
+    if (!foreign.link || !foreign.link.nodeName) return m.peer || 'узел';
+    return foreign.link.nodeName(foreign.network() === 'meshtastic' ? m.from : m);
+  };
+
+  let lastDay = '';
+  for (const m of list) {
+    const day = new Date(m.ts).toLocaleDateString('ru');
+    if (day !== lastDay) {
+      lastDay = day;
+      const d = document.createElement('div');
+      d.className = 'day';
+      d.textContent = day === new Date().toLocaleDateString('ru') ? 'Сегодня' : day;
+      box.appendChild(d);
+    }
+    const b = document.createElement('div');
+    b.className = 'bub' + (m.mine ? ' bub--me' : '');
+    let inner = '';
+    if (!m.mine) {
+      inner += '<div class="bub__who">' + escapeHtml(who(m)) + ' '
+        + (m.hops ? '(' + m.hops + ')' : '(Direct)') + '</div>';
+    }
+    const meta = [];
+    if (m.rssi) meta.push(m.rssi + ' дБм');
+    if (m.snr != null) meta.push('SNR ' + m.snr);
+    meta.push(timeOf(m.ts));
+    if (m.mine) meta.push('✓');
+    inner += '<div class="bub__row"><div class="bub__t">' + escapeHtml(m.text || '') + '</div>'
+      + '<div class="bub__m">' + meta.join(' · ') + '</div></div>';
+    b.innerHTML = inner;
+    box.appendChild(b);
+  }
+  box.scrollTop = box.scrollHeight;
+}
+
 function escapeHtml(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
@@ -168,6 +276,16 @@ function escapeHtml(s) {
 /** Возвращает true, если сообщение действительно ушло в эфир. */
 async function sendText(text) {
   if (!text.trim()) return false;
+
+  if (foreign.active()) {
+    if (!state.fchat) { notify('Выберите канал или узел слева.', true); return false; }
+    const r = foreign.send(state.fchat, text.trim());
+    if (!r.ok) { notify('Не отправлено: ' + r.why, true); return false; }
+    renderMessages();
+    renderChannels();
+    return true;
+  }
+
   if (!link.connected) { notify('Модуль не подключён — отправлять некуда.', true); return false; }
 
   const ch = state.channel;
@@ -319,26 +437,83 @@ link.addEventListener('log', (e) => {
 });
 
 // ------------------------------------------------------------- состояние
-function applyLinkState(on) {
-  $('brandDot').classList.toggle('is-on', on);
+function applyLinkState() {
+  const on = link.connected || foreign.active();
+  const own = !foreign.active();       // своя сеть: только у неё есть тревога и точка
+  // Открытый порт — ещё не связь. Плата другой сети откроется точно так же и
+  // будет молчать, поэтому огонёк зажигаем только когда она себя назвала.
+  const talking = foreign.active()
+    ? foreign.link.state.phase === 'ready'
+    : (link.connected && !!link.status);
+  $('brandDot').classList.toggle('is-on', talking);
   $('mod').classList.toggle('is-on', on);
-  $('btnConnect').textContent = on ? 'Отключить' : 'Подключить модуль';
+  $('btnConnect').textContent = on ? 'Отключить' : 'Подключить устройство';
+
+  // Тревога и отправка точки — понятия сети ЭФИРНЕТ. В Meshtastic и MeshCore
+  // им нет соответствия, и делать вид, что кнопка сработает, нельзя.
+  $('btnSos').disabled = !on || !own;
+  $('btnGeo').disabled = !on || !own;
+  $('btnSos').title = own
+    ? 'Тревога уходит с координатами и повторяется'
+    : 'Тревога есть только в сети ЭФИРНЕТ';
+  $('btnGeo').title = own
+    ? 'Отправить свою точку'
+    : 'Отправка точки есть только в сети ЭФИРНЕТ';
 
   // Состояние связи видно прямо в поле ввода. Иначе человек печатает в чат,
   // не отправляется, и причина остаётся где-то в шапке, куда он не смотрит.
   document.querySelector('.send').classList.toggle('is-off', !on);
-  $('msgInput').placeholder = on ? 'Сообщение…' : 'Модуль не подключён — нажмите «Подключить модуль»';
+  $('msgInput').placeholder = on ? 'Сообщение…' : 'Устройство не подключено — нажмите «Подключить устройство»';
 
-  if (!on) {
-    $('modTitle').textContent = 'Модуль не подключён';
+  if (foreign.active()) {
+    const i = foreign.info();
+    if (i) { $('modTitle').textContent = i.title; $('modSub').textContent = i.sub; }
+  } else if (link.connected) {
+    // Порт открыт, но плата ещё ничего о себе не сказала. Раньше здесь
+    // оставалась строка «Устройство не подключено» — она и вводила в
+    // заблуждение: кабель на месте, огонёк горел, а шапка говорила обратное.
+    // Когда статус придёт, его обработчик перепишет эти строки.
+    if (!link.status) {
+      $('modTitle').textContent = 'Плата не отвечает';
+      $('modSub').textContent = 'порт открыт, ответа нет — идёт загрузка платы или выбрана не та сеть';
+    }
+  } else {
+    $('modTitle').textContent = 'Устройство не подключено';
     $('modSub').textContent = 'подключите плату кабелем USB';
   }
+  watchSilence();
+  renderNetBar();
 }
 
-link.addEventListener('state', (e) => applyLinkState(e.detail.connected));
+/**
+ * Плата молчит слишком долго — скажем об этом прямо.
+ *
+ * Сетей теперь три, платы у них одинаковые, и выбрать в окне подключения не ту
+ * очень легко. Порт при этом открывается как ни в чём не бывало, и человек
+ * остаётся один на один с пустым окном. Разбирать чужой протокол ради опознания
+ * мы не будем — это гадание; честнее назвать вслух самую вероятную причину.
+ */
+let silenceTimer = 0;
+function watchSilence() {
+  clearTimeout(silenceTimer);
+  const waiting = (link.connected && !link.status)
+    || (foreign.active() && foreign.link.state.phase !== 'ready');
+  if (!waiting) return;
+  silenceTimer = setTimeout(() => {
+    if (!(link.connected && !link.status)
+        && !(foreign.active() && foreign.link.state.phase !== 'ready')) return;
+    const net = foreign.active() ? NETWORKS[foreign.network()].title : 'ЭФИРНЕТ';
+    notify(`Плата молчит уже десять секунд. Обычно это значит, что при подключении выбрана `
+      + `не та сеть: программа говорит с ней на языке ${net}. Отключите и подключите заново, `
+      + `выбрав сеть, которой прошита плата.`, true);
+  }, 10000);
+}
+
+link.addEventListener('state', () => applyLinkState());
 
 link.addEventListener('status', (e) => {
   const s = e.detail;
+  applyLinkState();          // плата назвалась — огонёк можно зажечь
   $('modTitle').textContent = s.name || `Узел ${hexId(s.id)}`;
   const batt = s.ext ? 'внешнее питание' : `батарея ${s.batt}%`;
   $('modSub').textContent =
@@ -394,8 +569,13 @@ $('portCancel').onclick = () => { $('portModal').classList.remove('is-on'); wind
 // --------------------------------------------------------------- кнопки
 $('btnConnect').onclick = async () => {
   if (link.connected) { await link.disconnect(); return; }
+  if (foreign.active()) { await foreign.disconnect(); return; }
+
+  const net = await askNetwork();
+  if (!net) return;
   try {
-    await link.connect();
+    if (net === 'efir') await link.connect();
+    else await foreign.connect(net);
   } catch (e) {
     if (!/No port selected/i.test(e.message)) toastLog(`Не удалось открыть порт: ${e.message}`, true);
   }
@@ -459,9 +639,35 @@ function renderKeys() {
   }
 }
 
+/**
+ * Полоса состояния над настройками и раскрытие разделов.
+ *
+ * Правило простое и оно же было условием задачи: раздел сети доступен только
+ * когда подключено устройство ЭТОЙ сети. Иначе человек правил бы настройки
+ * в пустоту — а хуже того, думал бы, что они куда-то применились.
+ */
+function renderNetBar() {
+  const bar = $('netBar');
+  if (!bar) return;
+  const own = link.connected;
+  const alien = foreign.active();
+  const net = alien ? NETWORKS[foreign.network()] : null;
+
+  bar.innerHTML = alien
+    ? `${net.icon} Подключено устройство сети <b>${net.title}</b>. Настройки ЭФИРНЕТ пока недоступны:
+       эта плата в нашей сети не участвует.`
+    : own
+      ? '📻 Подключён модуль <b>ЭФИРНЕТ</b>. Настройки чужих сетей появятся, когда будет подключено их устройство.'
+      : 'Устройство не подключено. Настройки читаются с платы, поэтому доступны только при подключении.';
+
+  $('efirSet').classList.toggle('is-off', !own);
+  $('foreignSet').classList.toggle('is-off', !alien);
+  renderForeignSettings($('foreignSet'));
+}
+
 // Внутренности наружу для разбора неполадок: модуль ES-скрипта закрыт, и без
 // этой ссылки из консоли не посмотреть ни состояние связи, ни последний статус.
-window.__efir = { link, state };
+window.__efir = { link, state, foreign };
 
 // ------------------------------------------------------------------ старт
 // Строка окружения при запуске. Уходит и в журнал, и в консоль (а оттуда —
@@ -480,9 +686,36 @@ window.__efir = { link, state };
 window.addEventListener('error', (e) => toastLogQuiet(`сбой: ${e.message} (${e.filename}:${e.lineno})`));
 window.addEventListener('unhandledrejection', (e) => toastLogQuiet(`сбой: ${e.reason}`));
 
+// Чужая сеть отдаёт своё состояние целиком и часто: перерисовываем то, что
+// от него зависит, а не гадаем, что именно изменилось.
+foreign.on('change', () => {
+  applyLinkState();
+  renderChannels();
+  renderMessages();
+  if (foreign.active()) {
+    const c = foreign.chats().find((x) => x.id === state.fchat);
+    if (c) { $('chatTitle').textContent = c.title; $('chatSub').textContent = c.note; }
+    setNodes(foreign.nodes());
+  } else {
+    setNodes([...state.nodes.values()]);
+  }
+});
+foreign.on('message', (m) => {
+  if (m.target !== state.fchat) state.unread.set(m.target, (state.unread.get(m.target) || 0) + 1);
+  renderChannels();
+});
+foreign.on('log', (d) => {
+  const box = $('devLog');
+  const el = document.createElement('div');
+  el.textContent = d.line;
+  box.appendChild(el);
+  while (box.childElementCount > 2000) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+});
+
 initMap();
 initFlash(link);
-applyLinkState(false);   // при запуске модуля ещё нет — пусть это видно сразу
+applyLinkState();        // при запуске устройства ещё нет — пусть это видно сразу
 renderChannels();
 selectChannel(2);
 renderKeys();
@@ -505,4 +738,5 @@ if (navigator.geolocation) {
 }
 
 // Узел, замолчавший надолго, гаснет на карте — перерисовываем раз в минуту.
-setInterval(() => setNodes([...state.nodes.values()]), 60000);
+// Источник узлов зависит от подключённой сети: у чужой они свои.
+setInterval(() => setNodes(foreign.active() ? foreign.nodes() : [...state.nodes.values()]), 60000);

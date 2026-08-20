@@ -5,6 +5,7 @@
 // где интернета нет вовсе — ровно в тех условиях, ради которых сеть и делалась.
 
 import { ESPLoader, Transport } from '../vendor/esptool-js.js';
+import { foreign, NETWORKS as NET_INFO } from './foreign.js';
 
 const $ = (id) => document.getElementById(id);
 let builds = [];
@@ -32,10 +33,50 @@ function chip(text, cls) {
   el.className = 'chip' + (cls ? ' ' + cls : '');
 }
 
+const NETWORKS = {
+  efirnet:    { title: 'ЭФИРНЕТ',    hint: '' },
+  meshtastic: { title: 'Meshtastic', hint: 'чужая сеть · GPL-3.0 · meshtastic.org' },
+  meshcore:   { title: 'MeshCore',   hint: 'чужая сеть · MIT · github.com/meshcore-dev' },
+};
+
 function showInfo() {
   const b = builds[+$('fwBoard').value];
   if (!b) return;
-  $('fwInfo').textContent = [b.chip, b.band, b.display, b.notes].filter(Boolean).join(' · ');
+  const net = NETWORKS[b.network] || NETWORKS.efirnet;
+  const line = [b.chip, b.band, b.display, b.notes, b.note].filter(Boolean).join(' · ');
+
+  const warn = $('fwWarn');
+  if (b.network && b.network !== 'efirnet') {
+    // Смена сети, а не обновление. И вместе с этим — про стирание, потому что
+    // без него плата приходит в состояние, которое человек не свяжет с прошивкой.
+    //
+    // Образ занимает первые два мегабайта: загрузчик, разделы и приложение.
+    // Разделы ДАННЫХ — nvs и spiffs — он не трогает, и там остаётся файловая
+    // система прежней прошивки с другой разметкой. Новая прошивка её не понимает
+    // и не может сохранить свои настройки: они читаются как значения по
+    // умолчанию, правка молча не применяется, плата не перезагружается. Со
+    // стороны это выглядит как неисправность приложения, а не как остаток
+    // чужих данных в памяти.
+    warn.style.display = '';
+    warn.innerHTML =
+      '<b>Плата уйдёт в сеть ' + net.title + '.</b> Узел перестанет слышать наши ' +
+      'каналы и тревогу и не будет переносить чужие сообщения. Вернуть можно ' +
+      'только обратной прошивкой.<br><br>' +
+      '<b>Стирание памяти включено намеренно.</b> Образ пишет только загрузчик, ' +
+      'разделы и приложение; данные прежней прошивки в памяти остаются, и новая ' +
+      'сеть не сможет сохранить свои настройки поверх них — правка будет молча ' +
+      'пропадать. Снимайте эту отметку, только если ставите ту же сеть заново и ' +
+      'хотите сохранить имя узла и ключи каналов.<br>' +
+      '<span class="dim">' + net.hint + ' · версия ' + (b.version || '?') +
+      (b.upstream ? ' · ' + b.upstream : '') + '</span>';
+    // Ставим отметку сами: цена ошибки здесь несимметрична. Лишнее стирание
+    // стоит переввода имени узла, а нестёртые остатки — суток поисков причины,
+    // почему настройки не сохраняются.
+    $('fwErase').checked = true;
+  } else {
+    warn.style.display = 'none';
+  }
+  $('fwInfo').textContent = line;
 }
 
 export async function initFlash(moduleLink) {
@@ -58,11 +99,24 @@ export async function initFlash(moduleLink) {
     $('btnFlash').disabled = true;
     return;
   }
+  // Группируем по сетям: свои сверху, чужие ниже отдельными разделами.
+  // Плоский список из тридцати строк, где вперемешку три сети, читается плохо,
+  // а ошибиться сетью при прошивке — дорого.
+  let group = null;
   builds.forEach((b, i) => {
+    const net = b.network || 'efirnet';
+    if (net !== group) {
+      group = net;
+      const g = document.createElement('optgroup');
+      g.label = (NETWORKS[net] || NETWORKS.efirnet).title;
+      g.id = 'grp-' + net;
+      sel.appendChild(g);
+    }
     const o = document.createElement('option');
     o.value = String(i);
-    o.textContent = b.name + (b.version ? ' — v' + b.version : '');
-    sel.appendChild(o);
+    o.textContent = b.name.replace(/^(Meshtastic|MeshCore) · /, '') +
+                    (b.version ? ' — v' + b.version : '');
+    sel.lastChild.appendChild(o);
   });
   sel.onchange = showInfo;
   showInfo();
@@ -78,8 +132,14 @@ async function run() {
   // Рвём связь сами, иначе человек получит невнятное «порт занят».
   if (link && link.connected) {
     log('Отключаю модуль от приложения: порт нужен загрузчику, а он один.');
-    log('После прошивки связь придётся включить заново — кнопкой «Подключить модуль» вверху.');
+    log('После прошивки связь придётся включить заново — кнопкой «Подключить устройство» вверху.');
     await link.disconnect();
+  }
+  // То же и для устройства чужой сети: порт занимает оно, а не наша прошивка.
+  if (foreign.active()) {
+    const n = NET_INFO[foreign.network()];
+    log('Отключаю устройство сети ' + (n ? n.title : '') + ': порт нужен загрузчику.');
+    await foreign.disconnect();
   }
 
   $('btnFlash').disabled = true;
@@ -101,7 +161,7 @@ async function run() {
     log(`Читаю образы (${b.parts.length} шт.)…`);
     const fileArray = [];
     for (const p of b.parts) {
-      const buf = new Uint8Array(await window.efir.firmwareFile(b.id, p.path));
+      const buf = new Uint8Array(await window.efir.firmwareFile(b.id, p.path, b.dir));
       // esptool-js принимает содержимое как бинарную строку, а не как массив байтов.
       let s = '';
       for (let i = 0; i < buf.length; i++) s += String.fromCharCode(buf[i]);
@@ -125,12 +185,36 @@ async function run() {
       },
     });
 
-    await loader.after();          // аппаратный сброс — плата стартует сама
     $('fwBar').style.width = '100%';
     $('fwPct').textContent = '100%';
+
+    // Сброс делаем сами и по шагам, а не одной командой библиотеки.
+    //
+    // Плата вошла в загрузчик потому, что GPIO0 был прижат к земле линией DTR.
+    // Дёрнуть один только EN мало: если DTR всё ещё прижат, плата послушно
+    // вернётся в загрузчик — и со стороны это выглядит как «прошилось, но не
+    // запускается, и подключиться нечем». Поэтому сначала отпускаем GPIO0,
+    // и только потом дёргаем EN.
+    log('Сбрасываю плату: отпускаю GPIO0, затем дёргаю EN…');
+    let сброшено = false;
+    try {
+      await transport.setDTR(false);
+      await sleep(60);
+      await transport.setRTS(true);
+      await sleep(150);
+      await transport.setRTS(false);
+      сброшено = true;
+    } catch (e) {
+      log('Сброс линиями не прошёл: ' + e.message, true);
+    }
+    if (!сброшено) {
+      // Запасной путь — тот, что умеет сама библиотека.
+      try { await loader.after(); сброшено = true; } catch (e) { /* и он не всегда есть */ }
+    }
+
     chip('готово', 'ok');
-    log('Готово. Плата перезапущена.');
-    log('Теперь нажмите «Подключить модуль» на верхней панели и выберите тот же порт.');
+    log(сброшено ? 'Готово. Плата перезапущена.' : 'Готово, но перезапустить плату не удалось.');
+    log('Освобождаю порт…');
   } catch (e) {
     const msg = (e && e.message) ? e.message : String(e);
     if (/No port selected/i.test(msg)) {
@@ -142,7 +226,19 @@ async function run() {
           'зажать кнопку BOOT при подключении.', true);
     }
   } finally {
+    // Порт освобождаем ДО того, как разрешаем нажимать кнопки. Иначе человек
+    // жмёт «Подключить устройство», а порт ещё занят прошивальщиком — и
+    // подключение падает без внятной причины.
+    try { if (transport) await transport.disconnect(); } catch (e) { /* мог закрыться сам */ }
+    transport = null;
+    // Плате нужно время подняться, а мосту USB-UART — переподключиться: у плат
+    // с собственным USB порт на секунду пропадает и появляется заново.
+    await sleep(1500);
     $('btnFlash').disabled = false;
-    try { if (transport) await transport.disconnect(); } catch (e) { /* порт мог закрыться сам */ }
+    log('Порт свободен. Нажмите «Подключить устройство» вверху и выберите тот же порт.');
+    log('Если плата не подаёт признаков жизни — выньте и вставьте кабель: '
+      + 'некоторые платы выходят из загрузчика только так.');
   }
 }
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

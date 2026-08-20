@@ -99,29 +99,45 @@ function createWindow() {
 }
 
 // ---------------------------------------------------------------- прошивки
-// Образы лежат рядом с приложением, теми же каталогами, что на сайте.
+// Три каталога — три сети. Своя лежит там же, где и на сайте; чужие рядом,
+// отдельными папками, чтобы их происхождение и лицензия были видны сразу
+// и не смешивались с нашими (см. THIRD-PARTY.md).
+const FW_DIRS = [
+  { dir: 'fw',            network: 'efirnet'    },
+  { dir: 'fw-meshtastic', network: 'meshtastic' },
+  { dir: 'fw-meshcore',   network: 'meshcore'   },
+];
+
 ipcMain.handle('fw-list', async () => {
-  const dir = path.join(__dirname, 'fw');
-  if (!fs.existsSync(dir)) return [];
   const out = [];
-  for (const name of fs.readdirSync(dir)) {
-    const mf = path.join(dir, name, 'manifest.json');
-    if (!fs.existsSync(mf)) continue;
-    try {
-      const m = JSON.parse(fs.readFileSync(mf, 'utf8'));
-      out.push({ id: name, ...m });
-    } catch (e) {
-      // Битый манифест не должен ронять весь список: пропускаем и идём дальше.
+  for (const { dir, network } of FW_DIRS) {
+    const base = path.join(__dirname, dir);
+    if (!fs.existsSync(base)) continue;
+    for (const name of fs.readdirSync(base)) {
+      const mf = path.join(base, name, 'manifest.json');
+      if (!fs.existsSync(mf)) continue;
+      try {
+        const m = JSON.parse(fs.readFileSync(mf, 'utf8'));
+        // Сеть берём из манифеста, а если её там нет — из каталога:
+        // старые манифесты ЭФИРНЕТа поля network не имеют.
+        out.push({ id: name, dir, network, ...m });
+      } catch (e) {
+        // Битый манифест не должен ронять весь список: пропускаем и идём дальше.
+      }
     }
   }
-  return out.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  const order = { efirnet: 0, meshtastic: 1, meshcore: 2 };
+  return out.sort((a, b) =>
+    (order[a.network] - order[b.network]) || a.name.localeCompare(b.name, 'ru'));
 });
 
-ipcMain.handle('fw-read', async (_e, id, file) => {
+ipcMain.handle('fw-read', async (_e, id, file, dir) => {
   // Имена приходят из манифеста, но проверяем всё равно: путь наружу каталога
   // прошивок означал бы чтение произвольного файла с диска.
   if (!/^[a-z0-9_]+$/i.test(id) || !/^[a-z0-9_.-]+$/i.test(file)) throw new Error('плохое имя файла');
-  const p = path.join(__dirname, 'fw', id, file);
+  // Каталог тоже только из известного списка, а не любой присланный.
+  const known = FW_DIRS.some((d) => d.dir === dir);
+  const p = path.join(__dirname, known ? dir : 'fw', id, file);
   return fs.readFileSync(p).buffer;
 });
 

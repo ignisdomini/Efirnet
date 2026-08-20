@@ -1,0 +1,16 @@
+{
+  "network": "meshcore",
+  "name": "MeshCore · Heltec WiFi LoRa 32 V2",
+  "version": "1.17.1",
+  "upstream": "https://github.com/meshcore-dev/MeshCore",
+  "release": "companion-v1.17.1",
+  "license": "MIT",
+  "variant": "Heltec_v2",
+  "note": "Сборка companion по USB: плата разговаривает с программой через кабель.",
+  "parts": [
+    {
+      "path": "firmware.bin",
+      "offset": 0
+    }
+  ]
+}
