@@ -17,6 +17,7 @@
 #include "ble_service.h"
 #include "usb_link.h"
 #include "ui_oled.h"
+#include "keyboard.h"
 #include "net_task.h"
 
 static uint8_t  battPct = 100;
@@ -340,6 +341,7 @@ void setup() {
     delay(200);
 
     boardPowerOn();
+    keyboardInit();                              // клавиатура T-Deck (I2C slave ESP32-C3)
     uiBegin();
     uiSplash();                                  // заставка «ЭФИРНЕТ»
 
@@ -390,6 +392,7 @@ void loop() {
     while (xQueueReceive(qUp, &p, 0) == pdTRUE) dispatchPacket(p);
 
     handleButton();
+    keyboardPoll();
     usbLinkPoll();
 
     const uint32_t now = millis();

@@ -19,6 +19,8 @@ void uiSetNeighbors(uint8_t) {}
 void uiSetNetState(const char *, bool) {}
 void uiCounters(uint32_t, uint32_t) {}
 void uiPushLine(const char *, const char *) {}
+void uiCompose(const char *, bool) {}
+void uiSent() {}
 void uiSetPairCode(uint32_t, bool) {}
 void uiSosAlarm(uint32_t, const EfirGeo *, const char *) {}
 void uiClearAlarm() {}
@@ -43,6 +45,9 @@ static struct {
     uint32_t tx = 0, rx = 0;
     char     last_who[16] = "";
     char     last_text[64] = "";
+    char     compose[EFIR_MAX_PAYLOAD + 1] = "";
+    bool     compose_rus = false;
+    uint32_t sent_at = 0;                 // millis() последней своей отправки (0 = нет)
     uint32_t pair_code = 0;
     bool     pair_show = false;
     // тревога
@@ -138,6 +143,19 @@ void uiPushLine(const char *who, const char *text) {
     strlcpy(ui.last_who,  who  ? who  : "?", sizeof(ui.last_who));
     strlcpy(ui.last_text, text ? text : "",  sizeof(ui.last_text));
     UI_UNLOCK();
+    uiWake();
+}
+
+void uiCompose(const char *text, bool rus) {
+    UI_LOCK();
+    strlcpy(ui.compose, text ? text : "", sizeof(ui.compose));
+    ui.compose_rus = rus;
+    UI_UNLOCK();
+    uiWake();
+}
+
+void uiSent() {
+    UI_LOCK(); ui.sent_at = millis(); UI_UNLOCK();
     uiWake();
 }
 
@@ -356,25 +374,51 @@ static void uiDrawMain() {
     uiSpr.setColor(C_DIM);
     uiSpr.drawFastHLine(0, 124, SCR_W);
 
-    // --- нижняя часть: код подключения и последнее сообщение ---
-    // Места хватает на оба: код нужен для сопряжения, сообщение — это сам чат,
-    // поэтому показываем их вместе, каждый в своей строке.
-    int y = 136;
-    if (ui.pair_show) {
-        uiSpr.setColor(C_ACCENT);
-        uiSpr.setFont(&F_BIG);
-        snprintf(line, sizeof(line), "КОД %06lu", (unsigned long)ui.pair_code);
-        uiSpr.drawString(line, 8, y);
-        y += 32;                       // строка кода (шрифт 20px) + отступ
-    }
-    if (ui.last_text[0]) {
-        uiSpr.setColor(C_DIM);
+    if (ui.compose[0]) {
+        // --- режим набора: язык + строка ввода с мигающим курсором ---
         uiSpr.setFont(&F_MAIN);
-        uiSpr.drawString(ui.last_who, 8, y);
-        y += 22;                       // строка отправителя (шрифт 13px) + отступ
+        uiSpr.setColor(C_ACCENT);
+        uiSpr.drawString(ui.compose_rus ? "РУС" : "ЛАТ", 8, 128);
+
+        uiSpr.setFont(&F_SMALL);
+        uiSpr.setColor(C_DIM);
+        uiSpr.setTextDatum(lgfx::textdatum_t::middle_right);
+        uiSpr.drawString("ENT-отпр  ALT+C-язык  $-очистить", SCR_W - 8, 134);
+        uiSpr.setTextDatum(lgfx::textdatum_t::top_left);
+
         uiSpr.setColor(C_TEXT);
         uiSpr.setFont(&F_BIG);
-        uiSpr.drawString("> " + String(ui.last_text), 8, y);
+        String s = "> " + String(ui.compose);
+        uiSpr.drawString(s, 8, 154);
+        if ((millis() / 500) % 2 == 0) {           // мигающий курсор
+            uiSpr.fillRect(8 + uiSpr.textWidth(s.c_str()) + 2, 156, 8, 16, C_TEXT);
+        }
+    } else {
+        // --- нижняя часть: код подключения и последнее сообщение ---
+        // Места хватает на оба: код нужен для сопряжения, сообщение — это сам чат,
+        // поэтому показываем их вместе, каждый в своей строке.
+        int y = 136;
+        if (ui.pair_show) {
+            uiSpr.setColor(C_ACCENT);
+            uiSpr.setFont(&F_BIG);
+            snprintf(line, sizeof(line), "КОД %06lu", (unsigned long)ui.pair_code);
+            uiSpr.drawString(line, 8, y);
+            y += 32;                       // строка кода (шрифт 20px) + отступ
+        }
+        if (ui.sent_at && (millis() - ui.sent_at < 1500)) {
+            // Своё сообщение не затирает последнее принятое: короткая вспышка.
+            uiSpr.setColor(C_ACCENT);
+            uiSpr.setFont(&F_BIG);
+            uiSpr.drawString("> ОТПРАВЛЕНО", 8, y);
+        } else if (ui.last_text[0]) {
+            uiSpr.setColor(C_DIM);
+            uiSpr.setFont(&F_MAIN);
+            uiSpr.drawString(ui.last_who, 8, y);
+            y += 22;                       // строка отправителя (шрифт 13px) + отступ
+            uiSpr.setColor(C_TEXT);
+            uiSpr.setFont(&F_BIG);
+            uiSpr.drawString("> " + String(ui.last_text), 8, y);
+        }
     }
     uiSpr.pushSprite(&lcd, 0, 0);
 }

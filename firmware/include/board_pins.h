@@ -356,6 +356,13 @@
   #define PIN_BUTTON     0
   #define HAS_LED
   #define PIN_LED         2          // мотор вибрации используют как LED-индикатор
+  // Клавиатура T-Deck: это не TCA8418 напрямую, а отдельный ESP32-C3, который
+  // сам сканирует матрицу и работает I2C-slave'ом. S3 читает у него по I2C один
+  // байт за нажатие (готовый символ). Питание C3 включается PIN_BOARD_POWER.
+  #define HAS_KEYBOARD
+  #define KB_I2C_SDA      18
+  #define KB_I2C_SCL      8
+  #define KB_I2C_ADDR     0x55
 
 // ------------------- Обобщённая ESP32-S3 + SX1262/SX1268/LLCC68 (E22, Ra-01)
 #elif defined(BOARD_GENERIC_SX126X)
