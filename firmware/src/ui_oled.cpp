@@ -356,19 +356,25 @@ static void uiDrawMain() {
     uiSpr.setColor(C_DIM);
     uiSpr.drawFastHLine(0, 124, SCR_W);
 
-    // --- нижняя часть: код подключения или последнее сообщение ---
-    uiSpr.setColor(C_ACCENT);
+    // --- нижняя часть: код подключения и последнее сообщение ---
+    // Места хватает на оба: код нужен для сопряжения, сообщение — это сам чат,
+    // поэтому показываем их вместе, каждый в своей строке.
+    int y = 136;
     if (ui.pair_show) {
+        uiSpr.setColor(C_ACCENT);
         uiSpr.setFont(&F_BIG);
         snprintf(line, sizeof(line), "КОД %06lu", (unsigned long)ui.pair_code);
-        uiSpr.drawString(line, 8, 136);
-    } else if (ui.last_text[0]) {
+        uiSpr.drawString(line, 8, y);
+        y += 32;                       // строка кода (шрифт 20px) + отступ
+    }
+    if (ui.last_text[0]) {
         uiSpr.setColor(C_DIM);
         uiSpr.setFont(&F_MAIN);
-        uiSpr.drawString(ui.last_who, 8, 136);
+        uiSpr.drawString(ui.last_who, 8, y);
+        y += 22;                       // строка отправителя (шрифт 13px) + отступ
         uiSpr.setColor(C_TEXT);
         uiSpr.setFont(&F_BIG);
-        uiSpr.drawString("> " + String(ui.last_text), 8, 158);
+        uiSpr.drawString("> " + String(ui.last_text), 8, y);
     }
     uiSpr.pushSprite(&lcd, 0, 0);
 }
