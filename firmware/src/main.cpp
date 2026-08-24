@@ -18,6 +18,7 @@
 #include "ble_service.h"
 #include "usb_link.h"
 #include "ui_oled.h"
+#include "keyboard.h"
 
 static uint8_t  battPct = 100;
 static bool     battExternal = false;   // аккумулятора нет, питание внешнее
@@ -113,6 +114,28 @@ static void batteryProbe() {
 
 static float battVolts = 0.0f;      // последнее измеренное напряжение, для диагностики
 
+// Честная кривая разряда Li-ion/LiPo (одна ячейка) под нагрузкой — типичная для
+// LoRa-устройств (та же таблица, что у Meshtastic). Напряжение → проценты.
+// Кривая нелинейна: на ровном плато 3.6–3.8 В процент меняется медленнее, чем
+// на крутых краях. Линейная формула 3.3–4.2 этого не умела и давала скачки.
+static const uint8_t BATT_TABLE_N    = 12;
+static const float   BATT_TABLE_V[BATT_TABLE_N] = { 4.20f, 4.05f, 3.90f, 3.83f, 3.75f, 3.68f,
+                                                    3.62f, 3.55f, 3.47f, 3.37f, 3.20f, 3.00f };
+static const uint8_t BATT_TABLE_P[BATT_TABLE_N] = { 100,   90,    80,    70,    60,    50,
+                                                    40,    30,    20,    10,    5,     0 };
+static uint8_t battVoltToPct(float v) {
+    if (v >= BATT_TABLE_V[0]) return 100;
+    for (uint8_t i = 0; i < BATT_TABLE_N - 1; i++) {
+        if (v >= BATT_TABLE_V[i + 1]) {
+            // линейная интерполяция между (V[i],P[i]) и (V[i+1],P[i+1])
+            float f = (BATT_TABLE_V[i]   - v) / (BATT_TABLE_V[i] - BATT_TABLE_V[i + 1]);
+            float p = BATT_TABLE_P[i] - f * (BATT_TABLE_P[i] - BATT_TABLE_P[i + 1]);
+            return (uint8_t)(p + 0.5f);
+        }
+    }
+    return 0;
+}
+
 static void readBattery() {
 #if defined(HAS_BATTERY)
   #if defined(PIN_ADC_CTRL)
@@ -140,9 +163,8 @@ static void readBattery() {
     // Показывать при этом бодрые «100%» на аварийном устройстве нельзя.
     battExternal = ((hi - lo) > BATT_FLOAT_SPREAD_MV);
 
-    // Li-ion: 4.20 В = 100%, 3.30 В = 0%. Кривая нелинейная, но для индикатора хватает,
-    // а честная кривая разряда требует калибровки под конкретный аккумулятор.
-    int pct = (int)((v - 3.30f) / (4.20f - 3.30f) * 100.0f);
+    // Честный процент по нелинейной кривой разряда, а не по линейной 3.3–4.2 В.
+    int pct = battVoltToPct(v);
     battPct = battExternal ? 0 : (uint8_t)constrain(pct, 0, 100);
 #else
     battPct = 0;
@@ -164,6 +186,13 @@ static void boardPowerOn() {
     axpWrite(0x12, 0x4D);   // LDO2 (радио) + LDO3 + DCDC1 (экран) + DCDC3 — включить
     axpWrite(0x28, 0xCC);   // LDO2/LDO3 = 3.3 В
     delay(50);
+#endif
+#if defined(PIN_BOARD_POWER)
+    // T-Deck: отдельный пин включает питание всей периферии (радио, экран,
+    // клавиатура). Без HIGH плата выглядит мёртвой. Обязательно до радио и экрана.
+    pinMode(PIN_BOARD_POWER, OUTPUT);
+    digitalWrite(PIN_BOARD_POWER, HIGH);
+    delay(20);
 #endif
 #if defined(PIN_VEXT)
     // Vext кормит не только экран: на платах с выходным усилителем от него же
@@ -352,6 +381,7 @@ void setup() {
     delay(200);
 
     boardPowerOn();
+    keyboardInit();                              // клавиатура T-Deck (I2C slave ESP32-C3)
     uiBegin();
     uiSplash();                                  // заставка «ЭФИРНЕТ»
 
@@ -392,6 +422,8 @@ void setup() {
     Serial.printf("[BOOT] ЭФИРНЕТ v%d.%d, плата %s, чип %s, узел %s, батарея %u%% (%.2f В)\n",
                   EFIRNET_FW_MAJOR, EFIRNET_FW_MINOR, BOARD_NAME,
                   radioHalChipName(), settings().name, battPct, battVolts);
+    Serial.printf("[MEM] PSRAM: %u байт, Free heap: %u\n",
+                  (unsigned)ESP.getPsramSize(), (unsigned)ESP.getFreeHeap());
 }
 
 // ------------------------------------------------------------------ loop
@@ -401,6 +433,7 @@ void loop() {
     while (xQueueReceive(qUp, &p, 0) == pdTRUE) dispatchPacket(p);
 
     handleButton();
+    keyboardPoll();
     usbLinkPoll();
 
     const uint32_t now = millis();

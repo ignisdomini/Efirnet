@@ -54,11 +54,15 @@ pio run -e heltec_v3          # одна плата
 ```
 
 Поддерживаемые окружения: `heltec_v3`, `heltec_v4`, `heltec_v4_r8`, `heltec_stick_lite_v3`, `heltec_v2`,
-`lilygo_t3s3`, `ttgo_lora32_v1`, `ttgo_lora32_v21`, `tbeam_v11`,
+`lilygo_t3s3`, `tdeck_plus`, `ttgo_lora32_v1`, `ttgo_lora32_v21`, `tbeam_v11`,
 `generic_sx1262`, `generic_sx1276`, `generic_sx1268_433`.
 
 Плата выбирается флагом `-D BOARD_*`, различия семейств SX126x и SX127x спрятаны
 в `src/radio_hal.cpp`. Распиновка каждой платы — в `include/board_pins.h`.
+
+`tdeck_plus` (LilyGO T-Deck Plus) — единственная плата с цветным ST7789 320×240.
+Экран рисуется LovyanGFX с кириллицей из уже подключённого U8g2; прочие платы
+используют монохромный SSD1306/SH1106 через U8g2, и для них ничего не меняется.
 
 Разложить собранные образы в `web/fw/` вместе с манифестами:
 

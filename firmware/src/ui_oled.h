@@ -14,6 +14,8 @@ void uiSetNeighbors(uint8_t n);
 void uiSetNetState(const char *mode_text, bool wifi_ok);
 void uiCounters(uint32_t tx, uint32_t rx);
 void uiPushLine(const char *who, const char *text);  // последняя строка чата
+void uiCompose(const char *text, bool rus);          // набираемый текст + язык (пусто = нет ввода)
+void uiSent();                                       // короткая вспышка «отправлено» после своей отправки
 void uiSetPairCode(uint32_t code, bool show);        // код подключения по Bluetooth
 void uiSosAlarm(uint32_t from, const EfirGeo *geo, const char *text);
 void uiClearAlarm();
