@@ -1,0 +1,16 @@
+{
+    "network":  "meshtastic",
+    "name":  "Meshtastic · Heltec WiFi LoRa 32 V3",
+    "version":  "2.7.26.54e0d8d",
+    "upstream":  "https://github.com/meshtastic/firmware",
+    "release":  "v2.7.26.54e0d8d",
+    "license":  "GPL-3.0",
+    "variant":  "heltec-v3",
+    "note":  "Образ factory: загрузчик, разделы и приложение внутри, пишется с нуля.",
+    "parts":  [
+                  {
+                      "path":  "firmware.bin",
+                      "offset":  0
+                  }
+              ]
+}

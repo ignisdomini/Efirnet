@@ -13,7 +13,7 @@
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$ver  = '1.1'
+$ver  = '1.2'
 $out  = Join-Path $root 'release'
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -48,10 +48,23 @@ $apk = Join-Path $root 'android\app\build\outputs\apk\release\app-release.apk'
 if (-not (Test-Path $apk)) { throw 'Нет релизного APK. Сначала: gradle assembleRelease' }
 Copy-Item $apk (Join-Path $out "efirnet-$ver.apk")
 
+# Экземпляр в web\dl\ — тот, что отдаёт кнопка «скачать» на сайте.
+# Этой строки не было, и сайт молча раздавал APK прошлого выпуска: сборка
+# проходила, размеры выглядели правдоподобно, ничего не падало. Заметить
+# можно было, только сравнив размер файла внутри архива и рядом с ним.
+Copy-Item $apk (Join-Path $root 'web\dl\efirnet.apk') -Force
+
+# Сверка: то, что уезжает на сайт, обязано совпадать со сборкой. Оба файла
+# раздаются людям, и разъехаться молча они больше не должны.
+$siteApk = Join-Path $root 'web\dl\efirnet.apk'
+if ((Get-Item $apk).Length -ne (Get-Item $siteApk).Length) {
+    throw 'APK на сайте не совпадает со сборкой'
+}
+
 # ------------------------------------------------------ приложение Windows
 # Экземпляр в web\dl\ — тот, что отдаёт сайт; в release кладём копию, чтобы
 # комплект можно было передать целиком, не разбирая сайт по каталогам.
-$exe = Join-Path $root 'desktop\dist\EFIRNET 1.1.0.exe'
+$exe = Join-Path $root 'desktop\dist\EFIRNET 1.2.0.exe'
 if (Test-Path $exe) {
     Copy-Item $exe (Join-Path $root 'web\dl\efirnet-windows.exe') -Force
     Copy-Item $exe (Join-Path $out "efirnet-windows-$ver.exe")

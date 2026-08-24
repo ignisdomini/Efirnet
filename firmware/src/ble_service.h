@@ -9,7 +9,9 @@ typedef void (*EfirLinkReply)(uint8_t kind, const uint8_t *data, size_t len);
 void bleBegin();
 bool bleConnected();
 void blePushPacket(const EfirPacket &p);   // отдать телефону принятый кадр (как есть, шифртекстом)
+void bleTick();                            // разбор команд, только из главной задачи
 void bleNotifyStatus();                    // JSON-статус платы
+void bleNotifyJson(const String &json);     // произвольное событие телефону
 
 // Общие для всех транспортов: разбор кадра «клиент → плата» и сборка статуса.
 // Ими пользуется и usb_link.cpp — иначе разбор команд пришлось бы держать в двух

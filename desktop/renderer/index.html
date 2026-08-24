@@ -75,9 +75,13 @@
         <select id="fwBoard"></select>
       </label>
       <div class="hint" id="fwInfo"></div>
+      <div class="warnbox" id="fwWarn" style="display:none"></div>
 
       <label class="chk"><input type="checkbox" id="fwErase">
         Стереть всю память платы (сбросит имя узла, ключи каналов и код подключения)</label>
+      <p class="hint">Обязательно при смене сети: образ пишет только приложение, а данные
+        прежней прошивки остаются в памяти, и новая сеть не сможет сохранить поверх них
+        свои настройки.</p>
 
       <div class="row">
         <button class="btn btn--primary" id="btnFlash">Прошить</button>
@@ -108,6 +112,11 @@
     <div class="pane">
       <h2>Настройки</h2>
 
+      <div class="netbar" id="netBar"></div>
+
+      <div id="efirSet">
+      <h3>Сеть ЭФИРНЕТ</h3>
+
       <label class="fld"><span>Как вас видят другие</span>
         <div class="row"><input id="setName" maxlength="15" placeholder="имя узла">
           <button class="btn btn--primary" id="btnName">Сохранить</button></div>
@@ -127,12 +136,28 @@
       <p class="hint">Меньшая мощность экономит батарею и снижает помехи соседям.
         На дальность сильнее влияет высота антенны, а не ватты.</p>
 
+      </div><!-- /efirSet -->
+
+      <div id="foreignSet"></div>
+
       <h3>Разработчик сети ЭФИРНЕТ</h3>
       <p class="hint">Апостол А.В. · apostolgroup@gmail.com · +7 925 888-08-66<br>
         ЭФИРНЕТ не является средством связи с экстренными службами и не заменяет вызов 112.</p>
     </div>
   </section>
 </main>
+
+<!-- Выбор сети. Спрашиваем до открытия порта: платы у всех трёх сетей одни
+     и те же, и по виду устройства сеть не определить. -->
+<div class="modal" id="netModal">
+  <div class="modal__box">
+    <h3>К какой сети относится устройство?</h3>
+    <p class="hint">Программа работает с одной сетью за раз — порт занят одним устройством.
+      Чужие сети доступны для чтения и переписки: их настройки задаются родными приложениями.</p>
+    <div id="netList" class="ports"></div>
+    <div class="row row--end"><button class="btn" id="netCancel">Отмена</button></div>
+  </div>
+</div>
 
 <!-- Выбор COM-порта: список приходит из главного процесса. -->
 <div class="modal" id="portModal">

@@ -182,3 +182,70 @@ output{font-family:var(--mono);color:var(--acc);min-width:70px}
   border:1px solid var(--line);border-radius:12px;cursor:pointer;background:var(--bg2)}
 .port:hover{border-color:var(--acc)}
 .port small{color:var(--fg-mute);font-family:var(--mono)}
+
+/* Предупреждение о прошивке чужой сетью. Красная рамка, а не мелкий текст:
+   человек стирает свою сеть и должен это заметить до нажатия кнопки. */
+.warnbox {
+  margin: 10px 0 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--danger, #FF2B12);
+  border-radius: 10px;
+  background: rgba(255, 43, 18, .10);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.warnbox .dim { color: var(--fg-mute, #8b8b96); font-size: 12px; }
+
+/* ---------------------------------------------- чужие сети в настройках */
+.netbar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px; margin-bottom: 16px;
+  border-radius: 10px; background: rgba(255,255,255,.04);
+  border: 1px solid rgba(255,255,255,.07);
+  font-size: 13px;
+}
+.netbar b { color: var(--acc); }
+/* Недоступный раздел не прячем, а гасим: спрятанное выглядит как пропажа,
+   а погашенное объясняет, что нужно сделать, чтобы оно ожило. */
+#efirSet.is-off, #foreignSet.is-off { opacity: .38; pointer-events: none; }
+.setrow {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px;
+  padding: 9px 0; border-bottom: 1px solid rgba(255,255,255,.06);
+}
+.setrow__l { flex: 1 1 190px; color: var(--fg-dim); font-size: 13px; }
+.setrow__v { flex: 2 1 220px; font-size: 14px; }
+.setrow__h { flex: 1 1 100%; font-size: 12px; color: var(--warn); margin-top: 4px; }
+.net small { color: var(--fg-mute); font-weight: 400; }
+
+/* ------------------------------------------- разделы настроек чужих сетей */
+.grp {
+  border: 1px solid rgba(255,255,255,.08);
+  border-radius: 12px;
+  padding: 14px 16px 12px;
+  margin: 16px 0;
+  background: rgba(255,255,255,.02);
+}
+.grp h3 { margin-top: 0 }
+.fld--row {
+  display: flex; align-items: center; gap: 12px;
+  margin: 8px 0 2px;
+}
+.fld--row > span:first-child { flex: 0 0 190px; color: var(--fg-dim); font-size: 13px }
+.fld--row input, .fld--row select { flex: 1 1 auto; min-width: 0 }
+/* Специфичность здесь не для красоты: правило .fld>span выше объявляет все
+   вложенные span блочными, и без уточнения оно перебивает эту раскладку —
+   кнопка «Новый» уезжает под поле ключа. */
+.fld--row > span.keyfld { flex: 1 1 auto; display: flex; gap: 8px; min-width: 0; margin: 0 }
+.keyfld input { flex: 1 1 auto; min-width: 0; font-family: var(--mono); font-size: 12px }
+.keyfld .btn { flex: 0 0 auto; white-space: nowrap }
+.setrow__h--calm { color: var(--fg-mute); margin: 0 0 8px 202px }
+.chip--ok { color: var(--acc); border-color: var(--acc) }
+.chip--err { color: var(--danger); border-color: var(--danger) }
+
+/* Рабочая частота — то, что человек ищет глазами первым. */
+.grp__now {
+  font-family: var(--mono); font-size: 14px; color: var(--acc);
+  background: rgba(0,229,208,.08); border: 1px solid rgba(0,229,208,.25);
+  border-radius: 8px; padding: 9px 12px; margin: 0 0 10px;
+}
+.chip--wait { color: var(--warn); border-color: var(--warn) }

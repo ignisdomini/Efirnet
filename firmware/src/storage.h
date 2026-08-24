@@ -30,17 +30,18 @@ struct EfirNetwork {
 struct EfirSettings {
     uint32_t node_id;                   // из MAC, старший бит сброшен
     char     name[24];
-    uint8_t  mode;                      // EfirMode
     uint8_t  channel;                   // текущий канал 1..25 или 26 (группа)
     uint32_t active_group;              // если channel == 26
     uint32_t subs;                      // битовая маска подписок на каналы 0..25
     EfirGeo  pos;                       // последняя известная позиция (приходит с телефона)
     uint32_t pos_ts;                    // millis() последнего обновления позиции
-    char     wifi_ssid[33];
-    char     wifi_pass[65];
-    char     server[64];
-    char     token[65];                 // выдаётся сервером при первой синхронизации
     int8_t   tx_power;                  // мощность передатчика, дБм
+    /**
+     * Период маяка в секундах. 0 — не объявлять о себе вовсе.
+     * Влияет на всё сразу: заметность узла на карте, расход батареи и долю
+     * занятого эфира, поэтому вынесен в настройки, а не зашит константой.
+     */
+    uint16_t beacon_sec;
     /**
      * Постоянный код подключения для модулей без экрана. 0 — не задан, действует
      * заводской код первого подключения. У модулей с экраном не используется:
@@ -52,6 +53,11 @@ struct EfirSettings {
 void          storageBegin();
 EfirSettings &settings();
 void          storageSaveSettings();
+
+/** Отложить причину аварии, чтобы её можно было прочитать после перезагрузки. */
+void        storageNoteCrash(const char *reason);
+const char *storageLastCrash();
+uint16_t    storageCrashCount();
 
 // Парольные фразы каналов (для CH_F_ENC). Пустая строка = ключ не задан.
 String  storageGetChannelPass(uint8_t ch);

@@ -23,7 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-$chs = qall('SELECT c.*, (SELECT COUNT(*) FROM messages m WHERE m.channel = c.n) msgs FROM channels c ORDER BY n');
+$chs = qall('SELECT c.* FROM channels c ORDER BY n');
 adminHeader('Каналы');
 flashBox();
 ?>
@@ -44,15 +44,13 @@ flashBox();
   <input type="hidden" name="csrf" value="<?= e(csrf()) ?>">
   <input type="hidden" name="act" value="save">
   <table class="tbl tbl--sm">
-    <thead><tr><th>№</th><th>Название</th><th>Шифрование</th><th>В интернете</th><th>Сообщений</th><th>Включён</th></tr></thead>
+    <thead><tr><th>№</th><th>Название</th><th>Шифрование</th><th>Включён</th></tr></thead>
     <tbody>
     <?php foreach ($chs as $c): $n = (int)$c['n']; ?>
       <tr class="<?= $n === 1 ? 'row--alarm' : '' ?>">
         <td class="mono"><?= $n ?></td>
         <td><input name="title[<?= $n ?>]" value="<?= e($c['title']) ?>" style="width:100%"></td>
         <td><?= $c['is_encrypted'] ? '<span class="tag">по ключу</span>' : '<span class="tag ok">открытый</span>' ?></td>
-        <td><?= efirChannelOnline($n) ? '<span class="tag ok">да</span>' : '<span class="tag">только эфир</span>' ?></td>
-        <td class="mono"><?= (int)$c['msgs'] ?></td>
         <td>
           <?php if ($n === 1): ?>
             <span class="tag ok">всегда</span>

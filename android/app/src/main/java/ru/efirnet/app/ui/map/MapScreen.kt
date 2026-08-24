@@ -2,9 +2,18 @@ package ru.efirnet.app.ui.map
 
 import android.content.Context
 import android.preference.PreferenceManager
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,10 +27,13 @@ import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
+import org.osmdroid.events.MapEventsReceiver
+import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
 import ru.efirnet.app.data.MessageEntity
 import ru.efirnet.app.data.NodeEntity
 import ru.efirnet.app.proto.EfirGeo
+import ru.efirnet.app.ui.components.Mono
 import ru.efirnet.app.ui.theme.Efir
 
 /**
@@ -35,10 +47,19 @@ fun MapScreen(
     alarms: List<MessageEntity>,
     myPosition: EfirGeo?,
     focus: Pair<Double, Double>?,
+    /** Отправить точку в текущий канал. Пусто — модуль не подключён. */
+    onSendPoint: ((lat: Double, lon: Double) -> Unit)?,
+    onWriteTo: (nodeId: Int) -> Unit,
     onBack: () -> Unit,
 ) {
     val ctx = LocalContextCompat()
     var mapRef by remember { mutableStateOf<MapView?>(null) }
+    var listMode by remember { mutableStateOf(false) }
+
+    // Выбранная на карте точка. Отдельно от своей позиции намеренно: показать
+    // чужое место — родная задача для связи в поле («иди сюда», «мы стоим тут»),
+    // и подменять этим собственные координаты нельзя.
+    var picked by remember { mutableStateOf<GeoPoint?>(null) }
 
     Scaffold(
         containerColor = Efir.Bg,
@@ -54,6 +75,13 @@ fun MapScreen(
                     }
                 },
                 actions = {
+                    IconButton({ listMode = !listMode }) {
+                        Icon(
+                            if (listMode) Icons.Default.Map else Icons.AutoMirrored.Filled.List,
+                            if (listMode) "На карту" else "Списком",
+                            tint = Efir.Accent,
+                        )
+                    }
                     IconButton({
                         myPosition?.let { mapRef?.controller?.animateTo(GeoPoint(it.lat, it.lon)) }
                     }) { Icon(Icons.Default.MyLocation, "Я", tint = Efir.Accent) }
@@ -61,8 +89,14 @@ fun MapScreen(
             )
         },
     ) { pad ->
+        if (listMode) {
+            NodeList(nodes, myPosition, onWriteTo, Modifier.padding(pad))
+            return@Scaffold
+        }
+
+        Box(Modifier.fillMaxSize().padding(pad)) {
         AndroidView(
-            modifier = Modifier.fillMaxSize().padding(pad),
+            modifier = Modifier.fillMaxSize(),
             factory = { c ->
                 // Кэш тайлов включается до создания карты, иначе osmdroid ругается на пути.
                 Configuration.getInstance().load(c, PreferenceManager.getDefaultSharedPreferences(c))
@@ -122,6 +156,32 @@ fun MapScreen(
                     )
                 }
 
+                picked?.let { p ->
+                    map.overlays.add(
+                        Marker(map).apply {
+                            position = p
+                            title = "Выбранная точка"
+                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                            icon = dotDrawable(map.context, Efir.Accent, 30)
+                        }
+                    )
+                }
+
+                // Долгое нажатие ставит точку. Одиночное оставлено карте:
+                // им её двигают и открывают метки, и перехват сделал бы
+                // обычную работу с картой невозможной.
+                map.overlays.add(
+                    MapEventsOverlay(object : MapEventsReceiver {
+                        override fun singleTapConfirmedHelper(p: GeoPoint?) = false
+                        override fun longPressHelper(p: GeoPoint?): Boolean {
+                            p ?: return false
+                            picked = GeoPoint(p.latitude, p.longitude)
+                            map.invalidate()
+                            return true
+                        }
+                    })
+                )
+
                 focus?.let { (lat, lon) ->
                     map.controller.setZoom(14.0)
                     map.controller.setCenter(GeoPoint(lat, lon))
@@ -129,6 +189,120 @@ fun MapScreen(
                 map.invalidate()
             },
         )
+
+        PickedPointBar(
+            picked = picked,
+            canSend = onSendPoint != null,
+            onSend = { p -> onSendPoint?.invoke(p.latitude, p.longitude); picked = null },
+            onClear = { picked = null },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+        }
+    }
+}
+
+/**
+ * Панель выбранной точки. Пока точки нет — только подсказка, как её поставить:
+ * долгое нажатие по карте догадкой не берётся, а прятать функцию в меню значит
+ * похоронить её.
+ */
+@Composable
+private fun PickedPointBar(
+    picked: GeoPoint?,
+    canSend: Boolean,
+    onSend: (GeoPoint) -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(12.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Efir.Panel.copy(alpha = 0.94f))
+            .padding(14.dp),
+    ) {
+        if (picked == null) {
+            Text(
+                "Долгое нажатие по карте — поставить точку и отправить её в чат.",
+                color = Efir.FgMute, fontSize = 12.sp, lineHeight = 16.sp,
+            )
+            return@Column
+        }
+
+        Text("Выбранная точка", color = Efir.Fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        Mono("%.5f, %.5f".format(picked.latitude, picked.longitude), Efir.FgDim, 12)
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { onSend(picked) },
+                enabled = canSend,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Efir.Accent, contentColor = Color(0xFF04121B),
+                ),
+            ) { Text("Отправить в чат") }
+            OutlinedButton(
+                onClick = onClear,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Efir.FgDim),
+            ) { Text("Убрать") }
+        }
+        if (!canSend) {
+            Spacer(Modifier.height(6.dp))
+            Text("Модуль не подключён — отправить некуда.", color = Efir.Warn, fontSize = 11.sp)
+        }
+    }
+}
+
+/**
+ * Узлы списком. Карта отвечает на вопрос «где», список — на вопрос «кто и как
+ * слышно»: узел без позиции на карте вообще не появляется, хотя связь с ним есть.
+ */
+@Composable
+private fun NodeList(
+    nodes: List<NodeEntity>,
+    myPosition: EfirGeo?,
+    onWriteTo: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val now = System.currentTimeMillis()
+    val sorted = remember(nodes) { nodes.sortedByDescending { it.lastSeen } }
+
+    LazyColumn(modifier.fillMaxSize()) {
+        if (sorted.isEmpty()) {
+            item {
+                Text(
+                    "Узлов пока не слышно. Модуль сообщает о соседе, когда поймает его маяк.",
+                    color = Efir.FgMute, fontSize = 13.sp, lineHeight = 18.sp,
+                    modifier = Modifier.padding(20.dp),
+                )
+            }
+        }
+        items(sorted) { n ->
+            val ageMin = ((now - n.lastSeen) / 60_000L).toInt()
+            val fresh = ageMin < 15
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        n.name.ifEmpty { "%08X".format(n.id) },
+                        color = Efir.Fg, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+                    )
+                    Mono(
+                        buildString {
+                            append("RSSI ${n.rssi} · SNR %.1f".format(n.snr))
+                            if (n.battery > 0) append(" · ${n.battery}%")
+                            append(if (fresh) " · в сети" else " · $ageMin мин назад")
+                            if (n.lat == null) append(" · без позиции")
+                        },
+                        if (fresh) Efir.FgDim else Efir.FgMute, 11,
+                    )
+                }
+                TextButton(onClick = { onWriteTo(n.id) }) { Text("Написать", color = Efir.Accent) }
+            }
+            HorizontalDivider(color = Efir.Line.copy(alpha = 0.5f))
+        }
     }
 }
 

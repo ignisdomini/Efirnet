@@ -124,6 +124,8 @@ private fun Root(startIntent: Intent?) {
         NavHost(nav, startDestination = "channels", modifier = Modifier.fillMaxSize()) {
 
             composable("channels") {
+                val hiddenChannels by vm.hiddenChannels.collectAsState()
+                val muted by vm.muted.collectAsState()
                 ChannelsScreen(
                     moduleName = status.name,
                     online = status.connected,
@@ -135,6 +137,10 @@ private fun Root(startIntent: Intent?) {
                     lastTexts = lastTexts,
                     unread = unread,
                     showHidden = false,
+                    hiddenChannels = hiddenChannels,
+                    isMuted = { ch, grp -> muted.contains("$ch:$grp") || vm.isMuted(ch, grp) },
+                    onToggleMute = { ch, grp -> vm.toggleMute(ch, grp) },
+                    onHideChannel = { vm.hideChannel(it) },
                     onOpen = { ch, grp -> vm.openChat(ch, grp); nav.navigate("chat") },
                     onScan = { nav.navigate("scan") },
                     onDm = { nav.navigate("dm") },
@@ -202,7 +208,31 @@ private fun Root(startIntent: Intent?) {
                 val nodes by vm.nodes.collectAsState()
                 val alarms by vm.alarms.collectAsState()
                 val pos by vm.position.collectAsState()
-                MapScreen(nodes, alarms, pos, mapFocus) { mapFocus = null; nav.popBackStack() }
+                val connected = status.connected
+                MapScreen(
+                    nodes = nodes,
+                    alarms = alarms,
+                    myPosition = pos,
+                    focus = mapFocus,
+                    onSendPoint = if (connected) { lat, lon -> vm.sendPoint(lat, lon) } else null,
+                    onWriteTo = { peer -> vm.openDm(peer); nav.navigate("chat") },
+                    onBack = { mapFocus = null; nav.popBackStack() },
+                )
+            }
+
+            composable("scanner") {
+                val scanMode by vm.scanMode.collectAsState()
+                val scanRssi by vm.scanRssi.collectAsState()
+                val scanNets by vm.scanNets.collectAsState()
+                ru.efirnet.app.ui.scanner.ScannerScreen(
+                    mode = scanMode,
+                    rssi = scanRssi,
+                    nets = scanNets,
+                    hasModule = status.connected,
+                    onStart = { vm.startScan(it) },
+                    onStop = { vm.stopScan() },
+                    onBack = { nav.popBackStack() },
+                )
             }
 
             composable("groups") {
@@ -230,14 +260,15 @@ private fun Root(startIntent: Intent?) {
 
             composable("settings") {
                 val power by vm.txPower.collectAsState()
-                val onlineOn by vm.onlineEnabled.collectAsState()
-                val onlineUp by vm.onlineUp.collectAsState()
+                val beaconSec by vm.beaconSec.collectAsState()
+                val hiddenSet by vm.hiddenChannels.collectAsState()
                 SettingsScreen(
-                    onlineEnabled = onlineOn,
-                    onlineUp = onlineUp,
-                    serverUrl = vm.serverUrl,
-                    onOnlineToggle = { vm.setOnline(it) },
-                    onServerUrl = { vm.serverUrl = it },
+                    beaconSec = beaconSec,
+                    onBeacon = { vm.setBeacon(it) },
+                    hiddenChannels = hiddenSet,
+                    onShowAllChannels = { vm.showAllChannels() },
+                    onReboot = { vm.rebootModule() },
+                    onScanner = { nav.navigate("scanner") },
                     onPairCode = { vm.setPairCode(it) },
                     hasSavedDevice = vm.hasSavedDevice(),
                     onDisconnect = { vm.disconnect() },

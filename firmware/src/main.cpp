@@ -14,11 +14,11 @@
 #include "radio_task.h"
 #include "radio_hal.h"
 #include "lora_fem.h"
+#include "scanner.h"
 #include "ble_service.h"
 #include "usb_link.h"
 #include "ui_oled.h"
 #include "keyboard.h"
-#include "net_task.h"
 
 static uint8_t  battPct = 100;
 static bool     battExternal = false;   // аккумулятора нет, питание внешнее
@@ -27,6 +27,47 @@ static uint32_t beaconPeriod = BEACON_PERIOD_MS;
 static uint32_t btnDownAt = 0;
 static bool     btnHandled = false;
 static bool     btnWokeScreen = false;
+
+/**
+ * Причина последней перезагрузки.
+ *
+ * Модуль, который перезапустился в поле, обычно об этом никому не сообщает:
+ * человек видит только «связь пропала и вернулась». А причина решает всё —
+ * авария в коде, сторожевой таймер и просадка питания лечатся по-разному.
+ * Поэтому причина запоминается при старте и уходит в статус приложению.
+ */
+static const char *resetReasonText() {
+    switch (esp_reset_reason()) {
+        case ESP_RST_POWERON:  return "включение";
+        case ESP_RST_SW:       return "команда";
+        case ESP_RST_PANIC:    return "АВАРИЯ В КОДЕ";
+        case ESP_RST_INT_WDT:  return "сторожевой таймер прерываний";
+        case ESP_RST_TASK_WDT: return "сторожевой таймер задачи";
+        case ESP_RST_WDT:      return "сторожевой таймер";
+        case ESP_RST_BROWNOUT: return "просадка питания";
+        case ESP_RST_DEEPSLEEP:return "выход из сна";
+        case ESP_RST_EXT:      return "внешний сброс";
+        default:               return "неизвестна";
+    }
+}
+
+const char *efirResetReason() { return resetReasonText(); }
+
+/**
+ * Запоминаем аварию, а не просто причину последнего старта.
+ *
+ * Причина живёт до следующего сброса, а любое подключение к компьютеру
+ * плату сбрасывает — улика стёрлась бы раньше, чем её прочитают. Поэтому
+ * аварийные причины откладываются в NVS вместе со счётчиком: подключиться
+ * и посмотреть можно когда угодно, хоть на следующий день.
+ */
+static void rememberCrash() {
+    const esp_reset_reason_t r = esp_reset_reason();
+    const bool bad = (r == ESP_RST_PANIC) || (r == ESP_RST_INT_WDT) ||
+                     (r == ESP_RST_TASK_WDT) || (r == ESP_RST_WDT) ||
+                     (r == ESP_RST_BROWNOUT);
+    if (bad) storageNoteCrash(resetReasonText());
+}
 
 uint8_t batteryPercent()  { return battPct; }
 bool    batteryExternal() { return battExternal; }
@@ -267,7 +308,6 @@ static void dispatchPacket(EfirPacket &p) {
     // Плате ключ нужен только чтобы показать текст на своём экране.
     blePushPacket(p);
     usbLinkPushPacket(p);   // тот же кадр — настольному приложению по USB
-    if (p.from_radio) netEnqueueUplink(p);
 
     uint8_t body[EFIR_MAX_PAYLOAD];
     uint8_t len = p.h.len;
@@ -363,10 +403,8 @@ void setup() {
 
     bleBegin();
     usbLinkBegin();
-    netBegin();
 
     xTaskCreatePinnedToCore(radioTask, "radio", 4096, nullptr, 3, nullptr, 1);
-    xTaskCreatePinnedToCore(netTask,   "net",   8192, nullptr, 1, nullptr, 0);
     xTaskCreatePinnedToCore([](void *) {         // задача экрана
         for (;;) { uiTick(); vTaskDelay(pdMS_TO_TICKS(1000 / UI_FPS)); }
     }, "ui", 3072, nullptr, 1, nullptr, 0);
@@ -377,7 +415,10 @@ void setup() {
 
     // Первый маяк тоже разводим по времени: иначе одновременно включённые модули
     // столкнутся уже на нём, ещё до того как заработает разброс интервала.
-    lastBeacon = millis() - (uint32_t)random(0, BEACON_PERIOD_MS);
+    beaconPeriod = (uint32_t)settings().beacon_sec * 1000UL;
+    lastBeacon = millis() - (uint32_t)random(0, (long)beaconPeriod + 1);
+    rememberCrash();
+    Serial.printf("[BOOT] причина перезапуска: %s' + BS + 'n", resetReasonText());
     Serial.printf("[BOOT] ЭФИРНЕТ v%d.%d, плата %s, чип %s, узел %s, батарея %u%% (%.2f В)\n",
                   EFIRNET_FW_MAJOR, EFIRNET_FW_MINOR, BOARD_NAME,
                   radioHalChipName(), settings().name, battPct, battVolts);
@@ -407,12 +448,23 @@ void loop() {
         lastStatus = now;
         uiSetNeighbors(radioNeighbors());
         uiCounters(radioTxCount(), radioRxCount());
-        uiSetNetState(netStateText(), netOnline());
+        // Подпись режима на экране. Интернет-контура больше нет, поэтому
+        // строка отвечает на единственный оставшийся вопрос: в какой сети узел.
+        uiSetNetState(network().enabled ? network().name : "ЭФИР", false);
         bleNotifyStatus();
         usbLinkNotifyStatus();
     }
 
-    if (now - lastBeacon >= beaconPeriod) {
+    // Отчёты сканера отдаём отсюда, из главной задачи. Радиозадача их только
+    // копит: уведомления NimBLE из посторонней задачи на частоте обзора
+    // роняют связь с телефоном по таймауту наблюдения.
+    // Команды от телефона разбираем здесь, а не в колбэке Bluetooth.
+    bleTick();
+    scanPublish();
+
+    // Маяк можно выключить совсем: узел продолжит ретранслировать чужое,
+    // но сам о себе объявлять не станет и с карты пропадёт.
+    if (settings().beacon_sec != BEACON_OFF && now - lastBeacon >= beaconPeriod) {
         lastBeacon = now;
         radioSendBeacon();          // «я жив» + позиция: так узлы появляются на карте
         // Разброс интервала обязателен. Без него два модуля, включённые одновременно
@@ -420,7 +472,11 @@ void loop() {
         // в одну и ту же секунду и не слышат друг друга никогда — приёмник молчит,
         // пока передатчик работает. Проверено на двух платах: синхронный старт
         // давал ноль принятых пакетов при отличном сигнале.
-        beaconPeriod = BEACON_PERIOD_MS + (uint32_t)random(-BEACON_JITTER_MS, BEACON_JITTER_MS);
+        // Разброс держим долей периода, а не фиксированными секундами: при
+        // коротком периоде фиксированные ±15 с ушли бы в минус, при длинном
+        // перестали бы разводить узлы вообще.
+        const uint32_t base = (uint32_t)settings().beacon_sec * 1000UL;
+        beaconPeriod = base + (uint32_t)random(-(long)(base / 4), (long)(base / 4));
     }
 
     delay(10);

@@ -29,3 +29,9 @@ bool radioHalFreqAllowed(float freqMhz);
 // накладывает приложение, а не HAL: здесь мы только выполняем команду.
 bool  radioHalSetPower(int8_t dbm);
 int8_t radioHalMaxPower();          // предел конкретного чипа, для подсказки в интерфейсе
+
+// ---- сканер эфира ----
+// Перестройка на чужой профиль. На время обхода узел не слышит свою сеть.
+bool  radioHalScanTune(float freqMhz, float bwKhz, uint8_t sf, uint16_t syncword);
+float radioHalRssiNow();        // мгновенный уровень, а не уровень последнего пакета
+bool  radioHalPreambleSeen();   // сработала ли преамбула с прошлого вызова

@@ -2,7 +2,9 @@ package ru.efirnet.app.ui.channels
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -56,6 +58,10 @@ fun ChannelsScreen(
     lastTexts: Map<String, String>,
     unread: Map<String, Int>,
     showHidden: Boolean,
+    hiddenChannels: Set<Int>,
+    isMuted: (channel: Int, groupId: Int) -> Boolean,
+    onToggleMute: (channel: Int, groupId: Int) -> Unit,
+    onHideChannel: (channel: Int) -> Unit,
     onOpen: (channel: Int, groupId: Int) -> Unit,
     onScan: () -> Unit,
     onDm: () -> Unit,
@@ -79,7 +85,11 @@ fun ChannelsScreen(
                     ChatRowItem(
                         ChatRow(ch.n, 0, ch.icon, ch.title, "подписан всегда · отключить нельзя",
                             accent = Efir.Danger),
-                        lastTexts["1:0"], unread["1:0"] ?: 0, onOpen,
+                        lastTexts["1:0"], unread["1:0"] ?: 0,
+                        // У тревоги ни приглушения, ни удаления: беззвучная или
+                        // спрятанная тревога противоречит смыслу устройства.
+                        muted = false, canManage = false,
+                        onOpen = onOpen, onToggleMute = {}, onHide = {},
                     )
                 }
 
@@ -90,14 +100,39 @@ fun ChannelsScreen(
                             ChatRow(Proto.CH_GROUP, g.id, "🔐", g.name,
                                 if (g.etherOnly) "приватная · только эфир" else "приватная · с выходом в интернет",
                                 encrypted = true),
-                            lastTexts["26:${g.id}"], unread["26:${g.id}"] ?: 0, onOpen,
+                            lastTexts["26:${g.id}"], unread["26:${g.id}"] ?: 0,
+                            muted = isMuted(Proto.CH_GROUP, g.id), canManage = true,
+                            onOpen = onOpen,
+                            onToggleMute = { onToggleMute(Proto.CH_GROUP, g.id) },
+                            // Группу из списка не убираем: она существует только
+                            // здесь, и «скрыть» было бы неотличимо от «потерять».
+                            onHide = null,
                         )
                     }
                 }
 
                 item { SectionLabel("Каналы") }
-                items(Channels.ALL.filter { it.n != Proto.CH_SOS && (showHidden || !it.hidden) }) { c ->
-                    ChatRowItem(rowFor(c), lastTexts["${c.n}:0"], unread["${c.n}:0"] ?: 0, onOpen)
+                items(
+                    Channels.ALL.filter {
+                        it.n != Proto.CH_SOS && (showHidden || !it.hidden) && it.n !in hiddenChannels
+                    },
+                ) { c ->
+                    ChatRowItem(
+                        rowFor(c), lastTexts["${c.n}:0"], unread["${c.n}:0"] ?: 0,
+                        muted = isMuted(c.n, 0), canManage = true,
+                        onOpen = onOpen,
+                        onToggleMute = { onToggleMute(c.n, 0) },
+                        onHide = { onHideChannel(c.n) },
+                    )
+                }
+                if (hiddenChannels.isNotEmpty()) {
+                    item {
+                        Text(
+                            "Убрано каналов: ${hiddenChannels.size} · вернуть в настройках",
+                            color = Efir.FgMute, fontSize = 12.sp,
+                            modifier = Modifier.padding(start = 18.dp, top = 10.dp),
+                        )
+                    }
                 }
                 item { Spacer(Modifier.height(20.dp)) }
             }
@@ -112,8 +147,7 @@ private fun rowFor(c: ChannelDef) = ChatRow(
     subtitle = when {
         c.encrypted -> "шифрованный · нужен ключ"
         c.noRelay -> "только прямая слышимость"
-        c.online -> "открытый · работает и через интернет"
-        else -> "открытый · только эфир"
+        else -> "открытый"
     },
     encrypted = c.encrypted,
 )
@@ -129,8 +163,22 @@ private fun SectionLabel(text: String) {
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChatRowItem(row: ChatRow, lastText: String?, unread: Int, onOpen: (Int, Int) -> Unit) {
+private fun ChatRowItem(
+    row: ChatRow,
+    lastText: String?,
+    unread: Int,
+    muted: Boolean,
+    canManage: Boolean,
+    onOpen: (Int, Int) -> Unit,
+    onToggleMute: () -> Unit,
+    onHide: (() -> Unit)?,
+) {
+    // Управление строкой — по долгому нажатию, а не кнопками в строке.
+    // Список читают глазами каждый день, а прячут канал раз в жизни: постоянные
+    // кнопки отнимали бы место у названия и последнего сообщения.
+    var menu by remember { mutableStateOf(false) }
     // Строка с новыми сообщениями выделяется тремя способами сразу: подложкой,
     // жирным названием и счётчиком справа. Одного счётчика мало — глаз ищет
     // нужную строку по общему виду, а не по мелкой цифре у края экрана.
@@ -140,7 +188,10 @@ private fun ChatRowItem(row: ChatRow, lastText: String?, unread: Int, onOpen: (I
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { onOpen(row.channel, row.groupId) }
+            .combinedClickable(
+                onClick = { onOpen(row.channel, row.groupId) },
+                onLongClick = { if (canManage) menu = true },
+            )
             .then(
                 if (hot) Modifier.background(
                     Brush.horizontalGradient(
@@ -175,19 +226,37 @@ private fun ChatRowItem(row: ChatRow, lastText: String?, unread: Int, onOpen: (I
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        if (muted) {
+            Text("🔕", fontSize = 12.sp, modifier = Modifier.padding(end = 6.dp))
+        }
         if (hot) {
             Text(
                 if (unread > 99) "99+" else "$unread",
-                color = Color(0xFF04121B),
+                color = if (muted) Efir.Fg else Color(0xFF04121B),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier
                     .clip(RoundedCornerShape(11.dp))
-                    .background(accent)
+                    // Приглушённый канал считает непрочитанное, но не кричит
+                    // цветом: сообщения важны, срочность — нет.
+                    .background(if (muted) Efir.Line else accent)
                     .padding(horizontal = 7.dp, vertical = 1.dp),
             )
         } else if (row.channel != Proto.CH_SOS) {
             Mono("CH${row.channel}", Efir.FgMute, 10)
+        }
+
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text(if (muted) "Включить уведомления" else "Отключить уведомления") },
+                onClick = { menu = false; onToggleMute() },
+            )
+            if (onHide != null) {
+                DropdownMenuItem(
+                    text = { Text("Убрать из списка") },
+                    onClick = { menu = false; onHide() },
+                )
+            }
         }
     }
     HorizontalDivider(color = Efir.Line.copy(alpha = 0.5f), modifier = Modifier.padding(start = 70.dp))

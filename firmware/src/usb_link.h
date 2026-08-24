@@ -11,4 +11,5 @@ void usbLinkBegin();
 void usbLinkPoll();                        // разбирает входящий поток, звать из loop()
 void usbLinkPushPacket(const EfirPacket &p);
 void usbLinkNotifyStatus();
+void usbLinkNotifyJson(const String &json);
 bool usbLinkActive();                      // клиент отвечал в последние секунды

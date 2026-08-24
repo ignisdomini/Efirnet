@@ -7,8 +7,6 @@ $today = q1("SELECT COUNT(*) v, COUNT(DISTINCT session) s FROM visits WHERE DATE
 $week  = q1("SELECT COUNT(*) v, COUNT(DISTINCT ip_hash) u FROM visits WHERE ts > NOW()-INTERVAL 7 DAY AND is_bot=0");
 $pages = (int)(q1('SELECT COUNT(*) c FROM pages')['c'] ?? 0);
 $blocks= (int)(q1('SELECT COUNT(*) c FROM blocks')['c'] ?? 0);
-$nodes = (int)(q1("SELECT COUNT(*) c FROM nodes WHERE last_seen > NOW()-INTERVAL 15 MINUTE")['c'] ?? 0);
-$msgs  = (int)(q1("SELECT COUNT(*) c FROM messages WHERE created_at > NOW()-INTERVAL 1 DAY")['c'] ?? 0);
 $flash = (int)(q1("SELECT COUNT(*) c FROM events WHERE type='flash_ok'")['c'] ?? 0);
 $log   = qall('SELECT l.*, a.login FROM admin_log l LEFT JOIN admins a ON a.id=l.admin_id ORDER BY l.id DESC LIMIT 12');
 
@@ -20,8 +18,6 @@ flashBox();
   <div class="tile"><b><?= (int)($today['s'] ?? 0) ?></b><span>сессий сегодня</span></div>
   <div class="tile"><b><?= (int)($week['u'] ?? 0) ?></b><span>уникальных за неделю</span></div>
   <div class="tile"><b><?= $flash ?></b><span>успешных прошивок</span></div>
-  <div class="tile"><b><?= $nodes ?></b><span>узлов онлайн</span></div>
-  <div class="tile"><b><?= $msgs ?></b><span>сообщений за сутки</span></div>
   <div class="tile"><b><?= $pages ?> / <?= $blocks ?></b><span>страниц / блоков</span></div>
 </div>
 
@@ -29,7 +25,6 @@ flashBox();
 <p class="adm__hint">
   <a class="btn btn--primary btn--sm" href="/admin/pages.php">Править контент</a>
   <a class="btn btn--ghost btn--sm" href="/admin/stats.php">Подробная статистика</a>
-  <a class="btn btn--ghost btn--sm" href="/admin/devices.php">Устройства сети</a>
   <a class="btn btn--ghost btn--sm" href="/admin/firmware.php">Прошивки</a>
 </p>
 

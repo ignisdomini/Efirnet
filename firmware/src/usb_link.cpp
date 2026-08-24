@@ -103,6 +103,11 @@ void usbLinkPushPacket(const EfirPacket &p) {
     usbSendFrame(BLE_KIND_JSON, (const uint8_t *)s.c_str(), s.length());
 }
 
+void usbLinkNotifyJson(const String &json) {
+    if (!usbLinkActive()) return;
+    usbSendFrame(BLE_KIND_JSON, (const uint8_t *)json.c_str(), json.length());
+}
+
 void usbLinkNotifyStatus() {
     if (!usbLinkActive()) return;
     String out;

@@ -45,6 +45,10 @@ class EfirService : LifecycleService() {
                 // Тревога показывается всегда, даже если этот чат открыт:
                 // её нельзя пропустить из-за того, что человек смотрел в экран.
                 if (sameThreadOpen && !isSos) return@collect
+                // Приглушённый разговор молчит, но продолжает копиться: человек
+                // увидит счётчик, когда откроет приложение сам. Тревоги это
+                // не касается — её приглушить нельзя в принципе.
+                if (!isSos && repo.store.isMuted(m.channel, m.groupId)) return@collect
 
                 val who = repo.nodes.byId(m.src)?.name?.takeIf { it.isNotEmpty() }
                     ?: "%08X".format(m.src)

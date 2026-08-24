@@ -9,6 +9,6 @@ contextBridge.exposeInMainWorld('efir', {
   chooseSerialPort: (portId) => ipcRenderer.send('serial-choose', portId),
 
   firmwareList: () => ipcRenderer.invoke('fw-list'),
-  firmwareFile: (id, file) => ipcRenderer.invoke('fw-read', id, file),
+  firmwareFile: (id, file, dir) => ipcRenderer.invoke('fw-read', id, file, dir),
   saveLog: (text) => ipcRenderer.invoke('save-log', text),
 });
