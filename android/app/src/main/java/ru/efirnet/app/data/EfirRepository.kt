@@ -5,7 +5,9 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Bundle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -477,7 +479,18 @@ class EfirRepository(private val context: Context) {
     @SuppressLint("MissingPermission")
     fun startLocation() {
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
-        val listener = android.location.LocationListener { loc -> publish(loc) }
+        // SAM-конверсия не подходит: на Android 11 у LocationListener нет default-реализаций
+        // устаревших методов, и вызов onProviderDisabled падает с AbstractMethodError.
+        // Реализуем все методы явно, чтобы приложение работало на любом API.
+        val listener = object : LocationListener {
+            override fun onLocationChanged(loc: Location) = publish(loc)
+            @Deprecated("Deprecated in Java")
+            override fun onStatusChanged(provider: String, status: Int, extras: Bundle) = Unit
+            @Deprecated("Deprecated in Java")
+            override fun onProviderEnabled(provider: String) = Unit
+            @Deprecated("Deprecated in Java")
+            override fun onProviderDisabled(provider: String) = Unit
+        }
         runCatching {
             lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { publish(it) }
             lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 15_000L, 20f, listener)
